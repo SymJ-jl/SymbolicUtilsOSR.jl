@@ -8,3 +8,11 @@ Manifest.toml
 *.swp
 *~
 .DS_Store
+*.swo
+.history/
+.fleet/
+.zed/
+*.sublime-project
+*.sublime-workspace
+\#*\#
+.#*

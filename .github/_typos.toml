@@ -1,0 +1,4 @@
+# Identifiers and mathematical notation, not misspellings
+[default.extend-words]
+Numer = "Numer"        # RUBI's Numer[u] (with Denom), in data/rules
+Celles = "Celles"       # a surname: the OSR rules' copyright holder (LICENSE, data/LICENSE)
