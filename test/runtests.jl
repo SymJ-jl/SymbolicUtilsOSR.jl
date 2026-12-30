@@ -100,3 +100,12 @@ end
     r = O.integrate(u, x, R2; trace = true)
     @test OSR.verify(K, r.result, u, x) && length(r.steps) == 1
 end
+@testset "1.1.3.2 #87: x^m (a + b x^n)^p with GCD[m + 1, n] > 1" begin
+    # without GCD, #87 did not load, and #115 (meant for other m) gave a wrong answer
+    K = R2.K
+    for u in (x / (729 - 64x^6), (9 - 6x + 4x^2) / (729 - 64x^6))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test OSR.verify(K, r.result, u, x)
+        @test any(s -> occursin("1.1.3.2-", s.file) && s.id == 87, r.steps)
+    end
+end

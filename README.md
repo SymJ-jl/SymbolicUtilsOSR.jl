@@ -14,10 +14,13 @@ SymbolicUtilsOSR.integrate(1/((a + b*x)^2*(x + 1)), x, R; trace = true)   # and 
 
 ## What it covers
 
-It covers RUBI's section 1.1.1, products of powers of linear functions (files 1.1.1.1 to 1.1.1.7),
-and the 21 other files those hand integrals to: 1,589 of 1,616 rules load. They are in `data/rules`
-(only the pattern, conditions and result of each rule), from OpenSymbolicRules/Integration (MIT
-License, copyright (c) 2026 Sébastien Celles). `order.txt` has them in RUBI's load order.
+It has RUBI's section 1.1, binomial products (the files 1.1.1.1 to 1.1.4.4 that RUBI loads), and
+the 1.2.1 and 1.4.1 files those hand integrals to: 42 files, of whose 2,003 rules 1,952 load. They
+are in `data/rules` (only the pattern, conditions and result of each rule), from
+OpenSymbolicRules/Integration (MIT License, copyright (c) 2026 Sébastien Celles). `order.txt` has
+them in RUBI's load order. Section 1.1.1 is tested in full below; 1.1.2 to 1.1.4 only on samples
+so far (every 10th of RUBI's problems in 1.1.2 and 1.1.3: 295 of 295 and 488 of 494 verified, the
+other 6 not integrated).
 
 RUBI's test problems, each answer checked numerically (its derivative, to 1e-30 at two complex
 points), 60 s allowed:
@@ -35,8 +38,10 @@ points), 60 s allowed:
 (The SymJ column was measured with the earlier prototype kernel, on the base's utilities.)
 
 No answer was wrong. The three not integrated are the same for both kernels: 1.1.1.3 id 901,
-which probably needs a file that is not loaded; and of 1.1.1.4 ids 111 and 143, RUBI has no steps for one and calls the other
-unintegrable.
+which needed a file that was not loaded then (with the rest of 1.1 it is integrated); and of
+1.1.1.4 ids 111 and 143, RUBI has no steps for one and calls the other unintegrable. 1.1.1.3 ids
+1065 and 1066, (A + B x) (a + b x)^10 (d + e x)^11 and ^10, are near the limit: on a Mac, alone,
+#1066 took 94 s and #1065 over 120 s, nearly all of it expanding the product.
 
 ## Who does the algebra
 
