@@ -109,3 +109,20 @@ end
         @test any(s -> occursin("1.1.3.2-", s.file) && s.id == 87, r.steps)
     end
 end
+@testset "1.1.3.1 #53 and 1.1.3.2 #89: 1/(a + b x^4), x^2/(a + b x^4) with a/b > 0, in elementary functions" begin
+    # without SplitProduct and SumBaseQ they did not load, and #42 and #90 gave ₂F₁
+    K = R2.K
+    for (u, f, id) in ((1 / (2 + 3x^4), "1.1.3.1-", 53), (x^2 / (2 + 3x^4), "1.1.3.2-", 89),
+                       (1 / (a + b * x^4), "1.1.3.1-", 53), (x^2 / (a + b * x^4), "1.1.3.2-", 89))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test OSR.verify(K, r.result, u, x)
+        @test occursin(f, r.steps[1].file) && r.steps[1].id == id
+        @test !occursin("₂F₁", string(r.result))
+    end
+end
+@testset "verify: a factor whose value is 0 at the points, EllipticE - EllipticF" begin
+    # both evaluate to the same arbitrary number, and the product rule divided by their difference
+    u = x^6 / sqrt(1 - x^4)
+    r = O.integrate(u, x, R2; timeout = 120)
+    @test occursin("EllipticE", string(r)) && OSR.verify(R2.K, r, u, x)
+end
