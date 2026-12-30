@@ -1,0 +1,206 @@
+# SymbolicUtils expressions as the kernel's: built exactly, and seen as sums, products and
+# powers. SymbolicUtils has a node for a/b, keeps sqrt(x) and exp(x) as calls and x*x^n as
+# two factors; here they are a * b^-1, x^(1//2), E^x and x^(n + 1).
+
+_const(v) = SU.Const{SU.SymReal}(v)
+_sym(n, T = Real) = SU.Sym{SU.SymReal}(n; type = T)
+_term(f, as...; type = Real) = SU.term(f, as...; type, shape = SU.ShapeVecT())
+
+# exact arithmetic is done in BigInt and the result kept as Int when it fits: SymbolicUtils
+# would overflow in Int
+_big(v::Integer) = Rational{BigInt}(v)
+_big(v::Rational) = Rational{BigInt}(v)
+_big(v::Complex{<:Union{Integer,Rational}}) = Complex{Rational{BigInt}}(v)
+_big(v) = v
+_small(v::BigInt) = typemin(Int) <= v <= typemax(Int) ? Int(v) : v
+_small(v::Rational) = isinteger(v) ? _small(big(numerator(v))) :
+    (a = _small(big(numerator(v))); b = _small(big(denominator(v))); a // b)
+_small(v::Integer) = v isa Bool ? Int(v) : v
+_small(v::Complex) = iszero(imag(v)) ? _small(real(v)) : complex(_small(real(v)), _small(imag(v)))
+_small(v) = v
+
+_exact(v) = v isa Union{Integer,Rational,Complex{<:Integer},Complex{<:Rational}}
+number(::SUKernel, v::Number) = _const(_small(v))
+number(::SUKernel, v::Expr_) = v
+const X = _sym(:𝓍)
+const E = _sym(:ℯ)
+const PI = _sym(:π)
+const I = _const(im)
+intvar(::SUKernel) = X
+symbol(::SUKernel, n::Symbol) = _sym(n)
+constant(::SUKernel, n::Symbol) = n === :Pi ? PI : n === :E ? _term(exp, 1) : I
+
+isnum(u::Expr_) = SU.isconst(u) && (v = SU.unwrap_const(u); v isa Number && !(v isa AbstractIrrational))
+numval(u::Expr_) = SU.unwrap_const(u)
+
+function add(K::SUKernel, us)
+    c = sum(u -> _big(numval(u)), Iterators.filter(isnum, us); init = big(0) // 1)
+    rest = filter(!isnum, us)
+    isempty(rest) && return number(K, c)
+    r = reduce(+, rest)
+    iszero(c) ? r : r + _small(c)
+end
+function mul(K::SUKernel, us)
+    c = prod(u -> _big(numval(u)), Iterators.filter(isnum, us); init = big(1) // 1)
+    rest = filter(!isnum, us)
+    (iszero(c) || isempty(rest)) && return number(K, c)
+    # with a complex number, all the numbers are taken out first: SymbolicUtils divides them in
+    # floating point, (x/5) * 2im is 0.4im x
+    if !isreal(c) || any(u -> !isreal(coef(u)), rest)
+        c *= prod(u -> _big(coef(u)), rest)
+        rest = [_unit(K, u) for u in rest]
+    end
+    r = reduce(*, rest)
+    isone(c) ? r : _small(c) * r
+end
+
+# u without its number
+_unit(K, u) = isprod(u) && !isone(coef(u)) ? reduce(*, [pow(K, b, e) for (b, e) in factorpairs(u)]) : u
+
+function pow(K::SUKernel, a::Expr_, b::Expr_)
+    isequal(a, E) && return isnum(b) && iszero(numval(b)) ? number(K, 1) : _term(exp, b)
+    if isnum(b)
+        n = numval(b)
+        iszero(n) && return number(K, 1)
+        isone(n) && return a
+        if isnum(a)
+            v = numval(a)
+            isone(v) && return a
+            _exact(v) && _exact(n) && isreal(n) || return number(K, v^n)
+            iszero(v) && n < 0 && throw(DivideError())        # (1//0 is a number in Julia)
+            isinteger(n) && return number(K, n < 0 ? inv(_big(v))^Int(-n) : _big(v)^Int(n))
+            v isa Real || return _term(^, a, b; type = Number)
+            r = _exact_root(_big(v), denominator(n))
+            return r === nothing ? _term(^, a, b) : number(K, r^Int(numerator(n)))
+        end
+        # a power of a power or of a product, to an integer: SymbolicUtils keeps (x^m)^2
+        if isinteger(n) && ispow(a)
+            p, q = base_exp(K, a)
+            return pow(K, p, mul(K, [q, b]))
+        end
+        # a root of a product or power: SymbolicUtils' ^ (and *, given such a power) makes
+        # (c x^2)^(1//2) c^(1//2) x, which is wrong for x < 0. It leaves sqrt(c x^2) alone, and
+        # root(c x^2, 3).
+        if !isinteger(n) && _productlike(a)
+            n isa Rational || return _term(^, a, b)
+            q = denominator(n)
+            return (q == 2 ? sqrt(a) : _term(root, a, _const(q)))^numerator(n)
+        end
+        return a^n
+    end
+    isnum(a) && isone(numval(a)) && return a
+    a^b
+end
+"""
+    root(u, n)
+
+The principal nth root `u^(1/n)`, as a function SymbolicUtils does not take apart.
+"""
+root(u::Number, n::Integer) = (u isa Real && u < 0 ? complex(u) : u)^(1 // n)
+function _exact_root(v::Rational{BigInt}, k)
+    v > 0 || return nothing
+    r(n) = (s = round(BigInt, big(n)^(big(1.0) / k)); s^k == n ? s : nothing)
+    p, q = r(numerator(v)), r(denominator(v))
+    p === nothing || q === nothing ? nothing : p // q
+end
+
+const FUNCTIONS = Dict{Symbol,Any}(f => getfield(Base, f) for f in keys(OSR.NUMERIC) if isdefined(Base, f))
+const FUNCTION_OF = IdDict{Any,Symbol}(v => k for (k, v) in FUNCTIONS)
+function fncall(K::SUKernel, n::Symbol, as)
+    n === :log && length(as) == 1 && isnum(as[1]) && isone(numval(as[1])) && return number(K, 0)
+    f = get(FUNCTIONS, n, nothing)
+    f === nothing && (f = _sym(n, SU.FnType{Tuple{Vararg{Number}},Real,Nothing}))
+    _term(f, as...)
+end
+
+# ---- algebra: SymbolicUtils' own (its GCDs are MultivariatePolynomials')
+
+# simplify_fractions makes floats of exact complex coefficients: its result is not used then,
+# nor when its value differs
+function OSR.cancel(K::SUKernel, u::Expr_)
+    v = try SU.simplify_fractions(u) catch err; err isa InterruptException && rethrow(); return u end
+    v = v isa Expr_ ? v : number(K, v)
+    (_inexact(v) && !_inexact(u)) && return u
+    v
+end
+_inexact(u::Expr_) = isnum(u) ? !_exact(numval(u)) : SU.iscall(u) && any(_inexact, SU.arguments(u))
+# u/v in lowest terms is (u/g)/(v/g)
+function OSR.gcd(K::SUKernel, u::Expr_, v::Expr_)
+    w = OSR.cancel(K, mul(K, [u, pow(K, v, number(K, -1))]))
+    d = mul(K, [pow(K, b, OSR.neg(K, e)) for (b, e) in _product(w).pairs if isnum(e) && isreal(numval(e)) && numval(e) < 0])
+    OSR.cancel(K, mul(K, [v, pow(K, d, number(K, -1))]))
+end
+
+# ---- looking
+
+_op(u) = SU.iscall(u) ? SU.operation(u) : nothing
+
+# u as a product: its number, and its other factors as base => exponent, each base once
+struct Product
+    coef::Any
+    pairs::Vector{Tuple{Expr_,Expr_}}
+end
+const K0 = SUKernel()
+# (remembered: every accessor asks for it, and SymbolicUtils' expressions are unique)
+const _PRODUCTS = Dict{Expr_,Product}()
+const _PRODUCTS_LOCK = ReentrantLock()
+function _product(u::Expr_)
+    p = @lock _PRODUCTS_LOCK get(_PRODUCTS, u, nothing)
+    p === nothing || return p
+    p = _product1(u)
+    @lock _PRODUCTS_LOCK begin
+        length(_PRODUCTS) > 100_000 && empty!(_PRODUCTS)
+        _PRODUCTS[u] = p
+    end
+end
+function _product1(u::Expr_)
+    c = Ref{Any}(big(1) // 1)
+    ps = Tuple{Expr_,Expr_}[]
+    _collect!(c, ps, u, _const(1))
+    Product(_small(c[]), filter!(p -> !OSR.iszeronum(p[2]), ps))
+end
+function _collect!(c, ps, u, e)                # times u^e
+    if isnum(u) && isnum(e) && isinteger(numval(e))
+        c[] *= _big(numval(u))^Int(numval(e))
+        return
+    end
+    op, int = _op(u), isnum(e) && isinteger(numval(e))
+    if op === (*) && int
+        foreach(a -> _collect!(c, ps, a, e), SU.arguments(u))
+    elseif op === (/) && int
+        a, b = SU.arguments(u)
+        _collect!(c, ps, a, e)
+        _collect!(c, ps, b, mul(K0, [_const(-1), e]))
+    elseif op === (^) && int
+        a, b = SU.arguments(u)
+        _collect!(c, ps, a, mul(K0, [b, e]))
+    elseif op === sqrt && int
+        _collect!(c, ps, SU.arguments(u)[1], mul(K0, [_const(1 // 2), e]))
+    elseif op === root && int
+        a, n = SU.arguments(u)
+        _collect!(c, ps, a, mul(K0, [_const(1 // numval(n)), e]))
+    elseif op === exp && int
+        _push!(ps, E, mul(K0, [SU.arguments(u)[1], e]))
+    else
+        _push!(ps, u, e)
+    end
+end
+function _push!(ps, b, e)
+    i = findfirst(p -> isequal(p[1], b), ps)
+    i === nothing ? push!(ps, (b, e)) : (ps[i] = (b, add(K0, [ps[i][2], e])))
+end
+
+issum(u::Expr_) = _op(u) === (+)
+_productlike(u) = _op(u) in (*, /, ^, sqrt, root, exp)
+isprod(u::Expr_) = _productlike(u) && (p = _product(u); length(p.pairs) > 1 || (length(p.pairs) == 1 && !isone(p.coef)))
+ispow(u::Expr_) = _productlike(u) && (p = _product(u); length(p.pairs) == 1 && isone(p.coef))
+isfn(u::Expr_) = SU.iscall(u) && !issum(u) && !_productlike(u)
+issym(u::Expr_) = SU.issym(u)
+terms(::SUKernel, u::Expr_) = issum(u) ? collect(Expr_, SU.arguments(u)) : Expr_[u]
+coef(u::Expr_) = _product(u).coef
+factorpairs(u::Expr_) = _product(u).pairs
+base_exp(::SUKernel, u::Expr_) = ispow(u) ? only(_product(u).pairs) : (u, _const(1))
+fnname(u::Expr_) = (f = SU.operation(u); get(() -> f isa Expr_ ? nameof(f) : Symbol(f), FUNCTION_OF, f))
+fnargs(u::Expr_) = collect(Expr_, SU.arguments(u))
+symname(u::Expr_) = SU.issym(u) ? nameof(u) : Symbol(string(SU.unwrap_const(u)))
+has(u::Expr_, x::Expr_) = isequal(u, x) || (SU.iscall(u) && any(a -> has(a, x), SU.arguments(u)))

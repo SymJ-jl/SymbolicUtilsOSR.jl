@@ -1,0 +1,102 @@
+using Test, SymbolicUtils, SymbolicUtilsOSR
+import OSRIntegrationBase as OSR
+const O = SymbolicUtilsOSR
+const DATA = joinpath(@__DIR__, "..", "data")
+const FILES = OSR.rule_files(joinpath(DATA, "rules"))
+@syms x::Real a::Real b::Real c::Real d::Real m::Real
+t(f, as...) = SymbolicUtils.term(f, as...; type = Real)
+# "pushfree" as an argument: needs MatchMaker with matchmaker-segment-fix.patch
+const R = O.load_rules(FILES[1:1]; pushfree = "pushfree" in ARGS)
+
+@testset "1.1.1.1" begin
+    @test length(R.rules) == 5 && isempty(R.skipped)
+    for (u, ids) in (1 / x => [1], x => [2], x^3 => [2], sqrt(x) => [2], 1 / sqrt(x) => [2], x^m => [2],
+                     x * sqrt(x) => [2], x * x^m => [2], 1 / (a + b * x) => [3], 1 / (2x + 3) => [3],
+                     (a + b * x)^5 => [4], sqrt(a + b * x) => [4], 1 / (a + b * x)^2 => [4], (a + b * x)^m => [4],
+                     5 / (a + b * x) => [3], a * sqrt(2x + 1) / b => [4], (a + x)^(1 // 3) => [4],
+                     (a + b * (c + d * x))^m => [5, 4], sqrt(2 * (a + b * x) + 1) => [5, 4], sqrt(c * x) => [4], a^2 => Int[])
+        r = O.integrate(u, x, R; trace = true)
+        @test r.result !== nothing && OSR.verify(R.K, r.result, OSR.expr(R.K, u), x)
+        @test [s.id for s in r.steps] == ids
+    end
+    @test O.integrate(exp(x), x, R) === nothing
+    @test O.integrate(x^2 + x, x, R) === nothing            # sums are for another rule file
+end
+@testset "exact" begin
+    K = R.K
+    n(v) = OSR.number(K, v)
+    @test isequal(OSR.pow(K, n(2), n(-1)), n(1 // 2)) && isequal(OSR.pow(K, n(4), n(1 // 2)), n(2))
+    @test OSR.numval(OSR.mul(K, [n(typemax(Int)), n(2)])) == 2 * big(typemax(Int))
+    F = O.integrate(t(^, 2, 1 // 2) / (x + t(sqrt, 3)), x, R)
+    @test !occursin(".", string(F)) && OSR.verify(K, F, t(^, 2, 1 // 2) / (x + t(sqrt, 3)), x)
+    # sqrt(c x^2) is not sqrt(c) x, and the check knows it
+    @test O.integrate(sqrt(c * x^2) / x, x, R) === nothing
+    @test !OSR.verify(K, t(sqrt, c) * x, sqrt(c * x^2) / x, x)
+    @test !OSR.isazero(K, sqrt(x^2) - x)
+end
+
+@testset "algebra" begin
+    K = R.K
+    n(v) = OSR.number(K, v)
+    i = OSR.constant(K, :I)
+    @test isequal(OSR.mul(K, [i, i]), n(-1)) && isequal(OSR.pow(K, i, n(-1)), OSR.neg(K, i))
+    same(u, v) = OSR.isazero(K, OSR.sub(K, u, v))
+    for u in ((a + b * x)^2 / (c + d * x), 1 / ((a + b * x)^2 * (c + d * x)^3), (a + b * x)^3 * (c + d * x)^5,
+              x^4 / ((x - 1) * (x + 2)^2), (a + b * x)^2 * (c + d * x)^m, x^3 * sqrt(a + b * x))
+        v = OSR.expand_integrand(K, u, x)
+        @test OSR.issum(v) && same(u, v)
+    end
+    @test length(OSR.terms(K, OSR.expand_integrand(K, (a + b * x)^3 * (c + d * x)^9, x))) == 4
+    @test same(OSR.pow(K, OSR.rt(K, (b * c - a * d) / b, 3), n(3)), (b * c - a * d) / b)
+    @test isequal(OSR.simplify(K, 1 - 2 * (1 + m) + 2m), n(-1))
+    # a constant in disguise: rules 31 and 32 of 1.1.1.2
+    e = b * c - a * d
+    @test OSR.realvalue(K, b / (b * (b * c / e) - a * (b * d / e))) == 1
+    @test OSR.realvalue(K, a + 1) === nothing
+end
+
+@testset "cancel, gcd, divrem" begin
+    K = R.K
+    same(u, v) = OSR.isazero(K, OSR.sub(K, u, v))
+    e = a * d - b * c
+    @test isequal(OSR.cancel(K, (a^2 - b^2) / (a - b)), a + b)
+    @test same(OSR.gcd(K, a^2 - b^2, a^2 - 2a * b + b^2)^2, (a - b)^2) || same(OSR.gcd(K, a^2 - b^2, a^2 - 2a * b + b^2), b - a)
+    # exact complex coefficients stay exact
+    @test !occursin(".", string(OSR.mul(K, [x / 5, OSR.number(K, 2im)]))) && !occursin(".", string(OSR.cancel(K, OSR.number(K, 2im) * (a^2 - b^2) / (5 * (a - b)))))
+    q, r = OSR.divrem(K, a * x^3 + b, c * x + d, x)
+    @test same(q * (c * x + d) + r, a * x^3 + b) && !OSR.has(r, x)
+    @test_throws DivideError OSR.pow(K, OSR.number(K, 0), OSR.number(K, -1))
+end
+
+@testset "roots, and constant multiples" begin
+    K = R.K
+    f(name, as...) = OSR.FUNCS[name](K, as...)
+    # the same root of the same quantity in two forms
+    @test isequal(OSR.rt(K, (c - a) * (a / (2c - 2a) - c / (2c - 2a)) * 2, 2), OSR.rt(K, a - c, 2))
+    @test f("SimplerSqrtQ", OSR.number(K, 2), OSR.number(K, 9)) == false && f("SimplerSqrtQ", OSR.number(K, 4), a)
+    # x (a + b x) (c + d x)^16 in powers of c + d x
+    @test length(OSR.terms(K, OSR.expand_integrand(K, x * (a + b * x) * (c + d * x)^16, x))) == 3
+    p = OSR.fingerprint(K, (a + b * x) * (c + d * x), x)
+    @test OSR._alike(OSR.fingerprint(K, (2a * c + 2b * c * x) * (c + d * x), x), p) && !OSR._alike(OSR.fingerprint(K, (a + b * x) * (c + 2d * x), x), p)
+end
+
+# RUBI's test problems, a sample of each file's, each answer checked
+const R2 = O.load_rules(FILES; pushfree = "pushfree" in ARGS)
+@testset "$file" for (file, us) in OSR.JSON.parsefile(joinpath(DATA, "problems.json"))
+    K = R2.K
+    for e in us
+        u = OSR.subst(K, OSR.read_osr(K, e), OSR.intvar(K), x)
+        F = O.integrate(u, x, R2; timeout = 120)
+        @test F !== nothing && OSR.verify(K, F, u, x)
+    end
+end
+@testset "exponents and proportional factors" begin
+    K = R2.K
+    # the exponent is -1, though SymbolicUtils does not say so
+    u = (c + d * x)^(1 - 2 * (1 + m) + 2m) / (a + b * x)^2
+    @test OSR.verify(K, O.integrate(u, x, R2), u, x)
+    # sqrt(a + b x)/sqrt(-a - b x) is constant
+    u = sqrt(a + b * x) / (sqrt(-a - b * x) * x)
+    r = O.integrate(u, x, R2; trace = true)
+    @test OSR.verify(K, r.result, u, x) && length(r.steps) == 1
+end
