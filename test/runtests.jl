@@ -148,3 +148,12 @@ end
         @test !occursin("₂F₁", string(r.result))
     end
 end
+@testset "LinearPairQ: 1.1.3.2 #86, u^m (a + b v^n)^p for u and v linear and proportional" begin
+    # without it 1.1.3.2 #86 and 4 rules like it did not load, and these were not integrated
+    K = R2.K
+    for u in ((c + d * x)^5 * (a + b * (c + d * x)^2)^m, (2c + 2d * x)^3 * (a + b * (c + d * x)^2)^m)
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test occursin("1.1.3.2-", r.steps[1].file) && r.steps[1].id == 86
+    end
+end
