@@ -308,3 +308,20 @@ end
     r = O.integrate(u, x, R2; timeout = 60)
     @test r === nothing || OSR.verify(K, r, u, x)
 end
+@testset "the time limit: 1.3.1 #20, 1/(a c e + ... + b d f x^3)^3" begin
+    # the cube roots of 1.3.1 #4 make integrands of millions of nodes in a few thousand
+    # distinct parts, and GCDs that ran for minutes: a limit of 30 s was 37 s to minutes.
+    # A step between deadline checks still takes up to a few seconds (a GCD in six
+    # parameters), and its first run compiles, so the first run is not timed and the
+    # bound is generous: it is for runs of minutes.
+    K = R2.K
+    @syms e::Real f::Real
+    s = a * c * e + (a * c * f + a * d * e + b * c * e) * x + (a * d * f + b * c * f + b * d * e) * x^2 + b * d * f * x^3
+    O.integrate(1 / s^3, x, R2; timeout = 5)
+    t = @elapsed r = O.integrate(1 / s^3, x, R2; timeout = 5, trace = true)
+    @test r.status === :timeout
+    @test t < 20
+    # a shared part is counted each time it occurs
+    w = (a + b * x)^2 + c
+    @test OSR.treesize(K, w * (w + d)) == OSR.leafcount(K, w * (w + d))
+end

@@ -21,17 +21,26 @@ const _FN = Dict{Symbol,Expr_}()
 const _FN_LOCK = ReentrantLock()
 _fnhead(n) = @lock _FN_LOCK get!(() -> _fnsym(Symbol(n, :!)), _FN, n)
 
-function plain(u::Expr_)
-    issum(u) && return _raw(+, map(plain, SU.arguments(u)))
+# Each distinct subexpression is made plain once: an integrand's parts can be shared many
+# times over. (In 1.3.1 #20, rule 1.2.1.3 #96 made one of 2,440 distinct parts, 1,861,714
+# nodes written out, and making each node plain took 35 to 60 s, with no deadline check.)
+plain(u::Expr_) = plain(u, IdDict{Expr_,Any}())
+function plain(u::Expr_, memo)
+    v = get(memo, u, nothing)
+    v === nothing || return v
+    memo[u] = _plain(u, memo)
+end
+function _plain(u::Expr_, memo)
+    pl(w) = plain(w, memo)
+    issum(u) && return _raw(+, map(pl, SU.arguments(u)))
     if _productlike(u)
         p = _product(u)
-        fs = Any[_plainpow(b, e) for (b, e) in p.pairs]
+        fs = Any[OSR.isonenum(e) ? pl(b) : _raw(^, (pl(b), pl(e))) for (b, e) in p.pairs]
         isone(p.coef) || pushfirst!(fs, _const(p.coef))
         return isempty(fs) ? _const(1) : length(fs) == 1 ? fs[1] : _raw(*, fs)
     end
-    isfn(u) ? _raw(_fnhead(fnname(u)), map(plain, fnargs(u))) : u
+    isfn(u) ? _raw(_fnhead(fnname(u)), map(pl, fnargs(u))) : u
 end
-_plainpow(b, e) = OSR.isonenum(e) ? plain(b) : _raw(^, (plain(b), plain(e)))
 
 # a plain expression as an ordinary one; with a cache, of the subexpressions already made
 unplain(u::Expr_) = unplain(u, nothing)
