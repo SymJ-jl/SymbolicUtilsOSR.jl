@@ -26,7 +26,12 @@ include("matcher.jl")
 
 # when no rule integrates u: the base's step for N/(A + β sqrt(Q)) whose rationalized form
 # has a pole the integrand does not (∫ dx/(1 + sqrt(1 + x^2)), 1.3.2 #649)
-OSR.after_rules(K::SUKernel, st, u, depth) = OSR.root_denominator_int(K, st, u, depth)
+# and its step for u rational in x and sqrt(Q) with C + D sqrt(Q) in its denominator: the
+# conjugate, or an Euler substitution (1.3.2 #650, #858)
+function OSR.after_rules(K::SUKernel, st, u, depth)
+    w = OSR.root_denominator_int(K, st, u, depth)
+    w === nothing ? OSR.mixed_root_int(K, st, u, depth) : w
+end
 
 """
     load_rules([files]; pushfree = false, keep)

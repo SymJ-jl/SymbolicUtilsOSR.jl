@@ -325,3 +325,23 @@ end
     w = (a + b * x)^2 + c
     @test OSR.treesize(K, w * (w + d)) == OSR.leafcount(K, w * (w + d))
 end
+@testset "Rational in x and sqrt(Q), after the rules: conjugate or Euler substitution" begin
+    K = R2.K
+    # the conjugate gives 1/(1 + x + sqrt(1 + x^2)) a pole at 0: the Euler substitution
+    # t = x + sqrt(1 + x^2) instead (1.3.2 #650); and #858, #671
+    for u in ((-1 + x + x^2) / (1 + x + sqrt(1 + x^2)),
+              (-x - 2sqrt(1 + x^2)) / (x + sqrt(1 + x^2) + x^3),
+              (-1 + sqrt(1 - x^2)) / (sqrt(1 - x^2) * (2 + x - 2sqrt(1 - x^2))^2))
+        r = O.integrate(u, x, R2; timeout = 120)
+        @test r !== nothing && OSR.verify(K, r, u, x)
+    end
+    X = OSR.intvar(K)
+    # (A, B, C, D, N, Q) for u = (A + B sqrt(Q))/(C + D sqrt(Q)), and whether N's real zeros
+    # are C + D sqrt(Q)'s
+    u = OSR.subst(K, x / (1 + x + sqrt(1 + x^2)), x, X)
+    A, B, C, D, N, Q = OSR._mixed_root_parts(K, u, X)
+    @test isequal(N, OSR.subst(K, 2x, x, X)) && !OSR._conjugate_is_regular(K, C, D, N, Q, X)
+    u = OSR.subst(K, 1 / (x - sqrt(1 + x^2) + 2), x, X)              # N = 4x + 3, C + D sqrt(Q) = 0 at -3/4
+    p = OSR._mixed_root_parts(K, u, X)
+    @test p !== nothing && OSR._conjugate_is_regular(K, p[3], p[4], p[5], p[6], X)
+end
