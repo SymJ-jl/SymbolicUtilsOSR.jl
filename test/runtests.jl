@@ -157,3 +157,12 @@ end
         @test occursin("1.1.3.2-", r.steps[1].file) && r.steps[1].id == 86
     end
 end
+@testset "1.4.2 #11: u^p for u a generalized binomial not written as one" begin
+    # (a + b x^3)/x^2 is a x^-2 + b x: ExpandToSum writes it so, and 1.1.4.1 takes it from there
+    K = R2.K
+    for u in (sqrt((a + b * x^3) / x^2), sqrt((a + b * x) / x^2))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test occursin("1.4.2-", r.steps[1].file) && r.steps[1].id == 11
+    end
+end
