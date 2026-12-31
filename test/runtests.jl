@@ -366,3 +366,26 @@ end
     @test r.result !== nothing && OSR.verify(K, r.result, u, x)
     @test occursin("9.3-", r.steps[1].file) && r.steps[1].id == 48
 end
+@testset "D beyond polynomials; DerivativeDivides, Divides and EasyDQ: 9.3 #6" begin
+    K = R2.K
+    X = OSR.intvar(K)
+    s(e) = OSR.subst(K, e, x, X)
+    # derivatives by the rules of differentiation, checked numerically against d/dx
+    for u in (sin(x)^2 * log(1 + x), exp(a * x) / sqrt(1 + x^2), atan(x^2) + x^x, asinh(b * x) * acosh(x))
+        @test OSR.verify(K, u, OSR.subst(K, OSR.derivative(K, s(u), X), X, x), x)
+    end
+    DD, DV = OSR.FUNCS["DerivativeDivides"], OSR.FUNCS["Divides"]
+    @test isequal(DD(K, s(1 + x^2), s(6x), X), OSR.number(K, 3))
+    @test DD(K, s(1 + x^2), s(x^2), X) === false              # a polynomial: degree one less
+    @test DD(K, s(a * x), s(a), X) === false                  # a multiple of x
+    @test isequal(DD(K, s(log(x)), s(c / x), X), s(c))
+    @test isequal(DV(K, s(a + b * x), s(2a + 2b * x), X), OSR.number(K, 2))
+    @test DV(K, s(1 + x), s(x), X) === false
+    @test OSR.easydq(K, s((a + b * x)^3 * (c + d * x)), X) && !OSR.easydq(K, s(sin(x) * cos(x)), X)
+    # 1.3.2 #876: u/y' is 2, which simplify can't show; its value, exact, is
+    u = (-((-4 + x)^(1 // 2)) - 4((-1 + x)^(1 // 2)) + ((-1 + x)^(1 // 2)) * x + ((-4 + x)^(1 // 2)) * x) /
+        ((1 + (-1 + x)^(1 // 2) + (-4 + x)^(1 // 2)) * (4 - 5x + x^2))
+    r = O.integrate(u, x, R2; timeout = 120, trace = true)
+    @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+    @test occursin("9.3-", r.steps[1].file) && r.steps[1].id == 6
+end
