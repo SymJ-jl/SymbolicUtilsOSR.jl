@@ -167,8 +167,15 @@ end
 # ---- algebra: SymbolicUtils' own (its GCDs are MultivariatePolynomials')
 
 # simplify_fractions makes floats of exact complex coefficients: its result is not used then,
-# nor when its value differs
+# nor when its value differs.
+# Past MAX_CANCEL nodes (OSR.treesize), u is left as it is: the GCDs cannot be interrupted, and
+# on a large expression in several variables they can run for minutes. In 1.3.1 #20 one in six
+# parameters of 25,882 nodes (rule 1.2.1.3 #126) ran past 150 s, and on CI, where
+# SymbolicUtils retried them in BigInt, ones of 6,148 and 9,707 (rule 1.2.1.3 #124, a second
+# here) ran for minutes. The test problems in data/problems.json cancel at most 462.
+const MAX_CANCEL = Ref(2_000)
 function OSR.cancel(K::SUKernel, u::Expr_)
+    OSR.treesize(K, u, MAX_CANCEL[]) > MAX_CANCEL[] && return u
     v = try SU.simplify_fractions(u) catch err; err isa InterruptException && rethrow(); return u end
     v = v isa Expr_ ? v : number(K, v)
     (_inexact(v) && !_inexact(u)) && return u
