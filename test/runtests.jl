@@ -138,3 +138,13 @@ end
         @test !occursin("₂F₁", string(r.result))
     end
 end
+@testset "Rt keeps a root of a product whole: x^(k/2)/(a + c x^4), 1/(a + c x^8)" begin
+    # Rt[-a/c, 2] was I Sqrt[a]/Sqrt[c], and the I kept 1.1.2.1 #14 from the pieces of #56
+    K = R2.K
+    for u in (1 / ((a + c * x^4) * sqrt(x)), x^(3 // 2) / (a + c * x^4), 1 / (a + c * x^8))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test OSR.verify(K, r.result, u, x)
+        @test any(s -> occursin("1.1.2.1-", s.file) && s.id == 14, r.steps)
+        @test !occursin("₂F₁", string(r.result))
+    end
+end
