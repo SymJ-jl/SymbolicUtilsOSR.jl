@@ -242,3 +242,21 @@ end
         @test any(s -> occursin("1.1.3.1-", s.file) && s.id == 12, r.steps)
     end
 end
+@testset "1.4.3: x/((1 - x^3)^(1/3) (1 + x^3)), 1.1.3.4 #582" begin
+    # 1.1.3.4 #83 hands its integrals to 1.4.3 (#50); without the file the answer was in ₂F₁
+    K = R2.K
+    u = x / ((1 - x^3)^(1 // 3) * (1 + x^3))
+    r = O.integrate(u, x, R2; timeout = 120, trace = true)
+    @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+    @test !occursin("₂F₁", string(r.result))
+    @test any(s -> occursin("1.4.3-", s.file), r.steps)
+end
+@testset "ReplaceAll: 1.1.3.8 #22" begin
+    # (c + d x^3 + e x^6 + f x^9)/(x (a + b x^3)), 1.1.3.8 #227: Subst[..., x, x^3] /. x -> ...
+    K = R2.K
+    @syms e::Real f::Real
+    u = (c + d * x^3 + e * x^6 + f * x^9) / ((a + b * x^3) * x)
+    r = O.integrate(u, x, R2; timeout = 120, trace = true)
+    @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+    @test occursin("1.1.3.8-", r.steps[1].file) && r.steps[1].id == 22
+end
