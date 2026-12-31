@@ -51,6 +51,10 @@ function mul(K::SUKernel, us)
         rest = [_unit(K, u) for u in rest]
     end
     r = reduce(*, rest)
+    # factors that cancel, x^(-k) x^k for a symbolic k: SymbolicUtils keeps both, and the
+    # accessors see 1 while the expression still has x (1.4.1 #100's Int[x^(-n p q) x^(n p q)])
+    p = _product(r)
+    isempty(p.pairs) && return number(K, c * _big(p.coef))
     isone(c) ? r : _small(c) * r
 end
 
