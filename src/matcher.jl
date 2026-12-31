@@ -33,10 +33,15 @@ function plain(u::Expr_)
 end
 _plainpow(b, e) = OSR.isonenum(e) ? plain(b) : _raw(^, (plain(b), plain(e)))
 
-# a plain expression as an ordinary one
-function unplain(u::Expr_)
+# a plain expression as an ordinary one; with a cache, of the subexpressions already made
+unplain(u::Expr_) = unplain(u, nothing)
+function unplain(u::Expr_, cache)
     SU.iscall(u) || return u
-    f, as = SU.operation(u), map(unplain, SU.arguments(u))
+    cache === nothing && return _unplain(u, cache)
+    get!(() -> _unplain(u, cache), cache, u)
+end
+function _unplain(u, cache)
+    f, as = SU.operation(u), map(a -> unplain(a, cache), SU.arguments(u))
     f === (+) ? add(K0, as) : f === (*) ? mul(K0, as) : f === (^) ? pow(K0, as[1], as[2]) :
     f === (/) ? mul(K0, [as[1], pow(K0, as[2], _const(-1))]) :
     f isa Expr_ ? fncall(K0, Symbol(chop(string(nameof(f)))), as) : _term(f, as...)
@@ -147,14 +152,18 @@ end
 
 # ---- matching
 
+# (the bindings of one integrand's matches are its subexpressions, made again for each match
+# without the cache: 1.1.1.3 #1065's terms c x^k, c a sum of a hundred products, spent 90%
+# of their time there)
 struct Subject
     ir::SU.IRStructure{SU.SymReal}
     root::Int32
+    unplained::Dict{Expr_,Expr_}
 end
 function prepare(::SUKernel, u::Expr_)
     ir = SU.IRStructure{SU.SymReal}()
     root = SU.populate_ir!(ir, plain(u))
-    Subject(ir, root)
+    Subject(ir, root, Dict{Expr_,Expr_}())
 end
 
 function foreachmatch(f, K::SUKernel, P::Pattern, s::Subject)
@@ -167,7 +176,7 @@ function foreachmatch(f, K::SUKernel, P::Pattern, s::Subject)
         end
         while MM.next_match!(eng)
             view = MM.SubstitutionView(eng, eng.steps)
-            env = Dict{Symbol,Any}(n => unplain(view[w]) for (n, w) in v.vars)
+            env = Dict{Symbol,Any}(n => unplain(view[w], s.unplained) for (n, w) in v.vars)
             foreach(n -> env[n] = number(K, 1), v.ones)
             r = f(env)
             r === nothing || (@lock(v.lock, push!(v.pool, eng)); return r)
