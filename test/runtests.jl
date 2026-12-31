@@ -214,3 +214,11 @@ end
         @test occursin("9.3-", r.steps[1].file) && r.steps[1].id == 67
     end
 end
+@testset "SimplifyIntegrand: 1.1.3.2 #111" begin
+    # x/sqrt(a + b (c + d x)^4) (1.1.3.2 #2911): x - c for x, then (x - c)/sqrt(a + b x^4)
+    K = R2.K
+    u = x / sqrt(a + b * (c + d * x)^4)
+    r = O.integrate(u, x, R2; timeout = 120, trace = true)
+    @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+    @test occursin("1.1.3.2-", r.steps[1].file) && r.steps[1].id == 111
+end
