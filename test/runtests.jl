@@ -345,3 +345,24 @@ end
     p = OSR._mixed_root_parts(K, u, X)
     @test p !== nothing && OSR._conjugate_is_regular(K, p[3], p[4], p[5], p[6], X)
 end
+@testset "FunctionOfLinear, FalseQ and Part: 9.3 #48" begin
+    K = R2.K
+    X = OSR.intvar(K)
+    F = OSR.FUNCS["FunctionOfLinear"]
+    # {f(x), a, b} for u = f(a + b x)
+    u = OSR.subst(K, 1 / (sqrt(-1 + x) + sqrt((-1 + x)^3)), x, X)
+    f, a, b = F(K, u, X)
+    @test isequal(a, OSR.number(K, -1)) && isequal(b, OSR.number(K, 1))
+    @test isequal(OSR.subst(K, f, X, OSR.subst(K, x - 1, x, X)), u)
+    @test isequal(F(K, OSR.subst(K, exp(2 + 3x) / (2 + 3x), x, X), X)[2:3], [OSR.number(K, 2), OSR.number(K, 3)])
+    # not a function of one linear form; x itself (a = 0, b = 1) gives False
+    @test F(K, OSR.subst(K, sqrt(x - 1) / (x + 2), x, X), X) === false
+    @test F(K, OSR.subst(K, sin(x) / x, x, X), X) === false
+    @test OSR.FUNCS["FalseQ"](K, false) && !OSR.FUNCS["FalseQ"](K, Any[1])
+    @test OSR.FUNCS["Part"](K, Any[:p, :q, :r], OSR.number(K, -1)) === :r
+    # 1.3.2 #666: x - 1 as x, then 9.3 #47 rationalizes the denominator
+    u = 1 / (sqrt(-1 + x) + sqrt((-1 + x)^3))
+    r = O.integrate(u, x, R2; timeout = 120, trace = true)
+    @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+    @test occursin("9.3-", r.steps[1].file) && r.steps[1].id == 48
+end
