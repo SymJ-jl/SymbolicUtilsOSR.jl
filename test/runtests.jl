@@ -186,3 +186,20 @@ end
     @test r.result !== nothing && OSR.verify(K, r.result, u, x)
     @test occursin("1.1.3.8-", r.steps[1].file) && r.steps[1].id == 14
 end
+@testset "Coeff in a power of x: 1.1.3.7 #47" begin
+    # Coeff[P3, x^(n/2), k] gave all of P3 for k = 0 and 0 for the rest: a wrong answer
+    K = R2.K
+    @syms n::Real e::Real f::Real
+    u = (c + d * x^(n / 2) + e * x^n + f * x^(3n / 2)) / (a + b * x^n)^2
+    r = O.integrate(u, x, R2; timeout = 120, trace = true)
+    @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+    @test occursin("1.1.3.7-", r.steps[1].file) && r.steps[1].id == 47
+end
+@testset "9.3 #37: (a v^m w^n)^p as a v^(m p) w^(n p) times a constant" begin
+    K = R2.K
+    for u in (sqrt((a + b * x^2) / x^2), x * sqrt((a + b * x^2) / x^2))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test occursin("9.3-", r.steps[1].file) && r.steps[1].id == 37
+    end
+end
