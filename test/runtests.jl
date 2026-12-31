@@ -232,3 +232,13 @@ end
     @test r !== nothing && OSR.verify(K, r, u, x)
     @test t < 20
 end
+@testset "Rt of a negative number: 1.1.3.1 #12" begin
+    # Rt[-1, 3] was (-1)^(1/3), and 1/(1 - x^3)'s integral by #12 failed; the answer was in ₂F₁
+    K = R2.K
+    for u in (1 / (1 - x^3), x / (1 - x^6))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test !occursin("₂F₁", string(r.result))
+        @test any(s -> occursin("1.1.3.1-", s.file) && s.id == 12, r.steps)
+    end
+end
