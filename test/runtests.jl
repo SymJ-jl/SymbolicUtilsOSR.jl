@@ -166,3 +166,23 @@ end
         @test occursin("1.4.2-", r.steps[1].file) && r.steps[1].id == 11
     end
 end
+@testset "x^(-k) x^k for a symbolic k is 1: 1.4.1 #100" begin
+    # SymbolicUtils keeps both factors; the accessors saw 1 while the expression had x
+    K = R2.K
+    @syms n::Real p::Real q::Real
+    X = OSR.expr(K, x)
+    k = OSR.mul(K, [OSR.expr(K, n), OSR.expr(K, p), OSR.expr(K, q)])
+    @test OSR.isonenum(OSR.mul(K, [OSR.pow(K, X, OSR.neg(K, k)), OSR.pow(K, X, k)]))
+    u = x^(-n * p * q) * (a * (b * x^n)^p)^q
+    r = O.integrate(u, x, R2; timeout = 120, trace = true)
+    @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+end
+@testset "PolyQ in a power of x: 1.1.3.8 #14" begin
+    # PolyQ[Pq, x^n] threw, and the rule never applied
+    K = R2.K
+    @syms n::Real e::Real f::Real g::Real
+    u = (c * x)^m * (d + e * x^n + f * x^(2n) + g * x^(3n)) / (a + b * x^n)
+    r = O.integrate(u, x, R2; timeout = 120, trace = true)
+    @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+    @test occursin("1.1.3.8-", r.steps[1].file) && r.steps[1].id == 14
+end
