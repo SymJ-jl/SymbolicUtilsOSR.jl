@@ -33,6 +33,7 @@
 1.1.4.2-(c-x)^m-(a-x^j+b-x^n)^p.json
 1.1.4.3-(e-x)^m-(a-x^j+b-x^k)^p-(c+d-x^n)^q.json
 1.4.1-Algebraic-function-simplification.json
+1.4.2-Algebraic-function-normalization.json
 1.1.1.7-P(x)-(a+b-x)^m-(c+d-x)^n-(e+f-x)^p-(g+h-x)^q.json
 1.1.1.6-P(x)-(a+b-x)^m-(c+d-x)^n-(e+f-x)^p.json
 1.1.1.5-P(x)-(a+b-x)^m-(c+d-x)^n.json
