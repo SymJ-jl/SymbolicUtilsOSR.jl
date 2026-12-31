@@ -126,3 +126,15 @@ end
     r = O.integrate(u, x, R2; timeout = 120)
     @test occursin("EllipticE", string(r)) && OSR.verify(R2.K, r, u, x)
 end
+@testset "IntBinomialQ with 8 and 10 arguments: 1.1.2.3 #52, 1.1.2.4 #56 and #58" begin
+    # the base took only 7 arguments, and these rules (54 in all) threw; the answers were in ₂F₁
+    K = R2.K
+    for (u, f, id) in ((1 / ((a + b * x^2) * (c + d * x^2)^2), "1.1.2.3-", 52),
+                       (1 / ((a + b * x^2) * (c + d * x^2)^2 * x^2), "1.1.2.4-", 58),
+                       (x^4 / ((a + b * x^2) * (c + d * x^2)^2), "1.1.2.4-", 56))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test OSR.verify(K, r.result, u, x)
+        @test occursin(f, r.steps[1].file) && r.steps[1].id == id
+        @test !occursin("₂F₁", string(r.result))
+    end
+end
