@@ -284,3 +284,27 @@ end
     @test r.result !== nothing && OSR.verify(K, r.result, u, x)
     @test occursin("1.4.3-", r.steps[1].file) && r.steps[1].id == 62
 end
+@testset "A sum with a square root in a denominator: 9.3 #59 and after the rules" begin
+    K = R2.K
+    X = OSR.intvar(K)
+    # RUBI's 1/(a x^n + β sqrt(c + d x^(2n))), rationalized and expanded (1.3.2 #721)
+    # (v and u differ by a constant: their derivatives agree)
+    u = 1 / (x - sqrt(1 - x^2))
+    v = OSR.subst(K, OSR.expand_integrand(K, OSR.subst(K, u, x, X), X), X, x)
+    @test OSR.issum(v) && OSR.verify(K, v - u, OSR.number(K, 0), x)
+    # 1.3.2 #649, #724, #796, #722
+    for (u, id) in (((-1 + x + x^2) / (1 + sqrt(1 + x^2)), 59), (1 / (x - sqrt(1 + 2x^2)), 59),
+                    ((-1 + x) / (1 + sqrt(1 + x^2)), 59), (x * sqrt(2 - x^2) / (x - sqrt(2 - x^2)), 59))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test occursin("9.3-", r.steps[1].file) && r.steps[1].id == id
+    end
+    # 1/(1 + sqrt(1 + x^2)): (1/β) ∫ dx/sqrt(Q) - (x - x0)/b, no rule; no log(x) in it
+    u = 1 / (1 + sqrt(1 + x^2))
+    r = O.integrate(u, x, R2; timeout = 120)
+    @test r !== nothing && OSR.verify(K, r, u, x) && !occursin("log", string(r))
+    # f/b with f not free of x is not this step's: it gives up rather than throws
+    u = log(x) / (1 + sqrt(1 + x^2))
+    r = O.integrate(u, x, R2; timeout = 60)
+    @test r === nothing || OSR.verify(K, r, u, x)
+end
