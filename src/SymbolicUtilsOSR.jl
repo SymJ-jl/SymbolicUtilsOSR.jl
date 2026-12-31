@@ -24,6 +24,10 @@ SUKernel(; pushfree::Bool = false) = SUKernel(pushfree)
 include("expressions.jl")
 include("matcher.jl")
 
+# when no rule integrates u: the base's step for N/(A + β sqrt(Q)) whose rationalized form
+# has a pole the integrand does not (∫ dx/(1 + sqrt(1 + x^2)), 1.3.2 #649)
+OSR.after_rules(K::SUKernel, st, u, depth) = OSR.root_denominator_int(K, st, u, depth)
+
 """
     load_rules([files]; pushfree = false, keep)
 
