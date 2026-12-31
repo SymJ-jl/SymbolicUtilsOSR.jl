@@ -33,33 +33,74 @@ constant(::SUKernel, n::Symbol) = n === :Pi ? PI : n === :E ? _term(exp, 1) : I
 isnum(u::Expr_) = SU.isconst(u) && (v = SU.unwrap_const(u); v isa Number && !(v isa AbstractIrrational))
 numval(u::Expr_) = SU.unwrap_const(u)
 
+# Like terms are collected here, their numbers added in BigInt, and SymbolicUtils only puts
+# together terms whose numbers are 1. SymbolicUtils adds the Int numbers of like terms in Int
+# and wraps around past typemax(Int) (typemax(Int) x + typemax(Int) x was -2x) or throws
+# (1.3.2 #885); and it misses like terms of different forms ((1//32) d^4/e + (1//8) d^4/e
+# stayed two terms, and 1.3.2 #621 took a path to a wrong answer).
 function add(K::SUKernel, us)
-    c = sum(u -> _big(numval(u)), Iterators.filter(isnum, us); init = big(0) // 1)
-    rest = filter(!isnum, us)
-    isempty(rest) && return number(K, c)
-    r = reduce(+, rest)
+    c = big(0) // 1
+    # (a term whose unit is alone is kept as it is: only merged ones are made again)
+    units, cs, orig = Expr_[], Any[], Any[]
+    at = Dict{Expr_,Int}()
+    for u in us, t in (issum(u) ? terms(K, u) : (u,))
+        if isnum(t)
+            c += _big(numval(t))
+            continue
+        end
+        k, a = _unitcoef(K, t)
+        i = get(at, k, 0)
+        if i == 0
+            push!(units, k); push!(cs, a); push!(orig, t)
+            at[k] = length(units)
+        else
+            cs[i] += a
+            orig[i] = nothing
+        end
+    end
+    ts = Expr_[o !== nothing ? o : isone(a) ? k : _small(a) * k
+               for (k, a, o) in zip(units, cs, orig) if !iszero(a)]
+    isempty(ts) && return number(K, c)
+    r = reduce(+, ts)
     iszero(c) ? r : r + _small(c)
 end
+# (u without its number, the number in BigInt)
+_unitcoef(K, u) = (a = coef(u); isone(a) ? (u, big(1) // 1) : (_unit(K, u), _big(a)))
+const _UNITS = Dict{Expr_,Expr_}()
+const _UNITS_LOCK = ReentrantLock()
 function mul(K::SUKernel, us)
     c = prod(u -> _big(numval(u)), Iterators.filter(isnum, us); init = big(1) // 1)
     rest = filter(!isnum, us)
     (iszero(c) || isempty(rest)) && return number(K, c)
-    # with a complex number, all the numbers are taken out first: SymbolicUtils divides them in
-    # floating point, (x/5) * 2im is 0.4im x
-    if !isreal(c) || any(u -> !isreal(coef(u)), rest)
-        c *= prod(u -> _big(coef(u)), rest)
-        rest = [_unit(K, u) for u in rest]
+    # all the numbers are taken out first (see add; and SymbolicUtils divides complex ones in
+    # floating point, (x/5) * 2im is 0.4im x)
+    for (i, u) in enumerate(rest)
+        k, a = _unitcoef(K, u)
+        c *= a
+        rest[i] = k
     end
+    iszero(c) && return number(K, c)
     r = reduce(*, rest)
     # factors that cancel, x^(-k) x^k for a symbolic k: SymbolicUtils keeps both, and the
-    # accessors see 1 while the expression still has x (1.4.1 #100's Int[x^(-n p q) x^(n p q)])
+    # accessors see 1 while the expression still has x (1.4.1 #100's Int[x^(-n p q) x^(n p q)]);
+    # and a number the factors make (sqrt(2) sqrt(2))
     p = _product(r)
     isempty(p.pairs) && return number(K, c * _big(p.coef))
+    isone(p.coef) || ((r, a) = (_unit(K, r), _big(p.coef)); c *= a)
     isone(c) ? r : _small(c) * r
 end
 
 # u without its number
-_unit(K, u) = isprod(u) && !isone(coef(u)) ? reduce(*, [pow(K, b, e) for (b, e) in factorpairs(u)]) : u
+function _unit(K, u)
+    (isprod(u) && !isone(coef(u))) || return u
+    k = @lock _UNITS_LOCK get(_UNITS, u, nothing)
+    k === nothing || return k
+    k = reduce(*, [pow(K, b, e) for (b, e) in factorpairs(u)])
+    @lock _UNITS_LOCK begin
+        length(_UNITS) > 100_000 && empty!(_UNITS)
+        _UNITS[u] = k
+    end
+end
 
 function pow(K::SUKernel, a::Expr_, b::Expr_)
     isequal(a, E) && return isnum(b) && iszero(numval(b)) ? number(K, 1) : _term(exp, b)
@@ -89,6 +130,12 @@ function pow(K::SUKernel, a::Expr_, b::Expr_)
             n isa Rational || return _term(^, a, b)
             q = denominator(n)
             return (q == 2 ? sqrt(a) : _term(root, a, _const(q)))^numerator(n)
+        end
+        # (a product's number raised here, in BigInt: see add)
+        if isinteger(n) && isprod(a) && !isone(coef(a))
+            k, c = _unitcoef(K, a)
+            m = Int(n)
+            return mul(K, [number(K, m < 0 ? inv(c)^(-m) : c^m), pow(K, k, b)])
         end
         return a^n
     end

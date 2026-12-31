@@ -260,3 +260,27 @@ end
     @test r.result !== nothing && OSR.verify(K, r.result, u, x)
     @test occursin("1.1.3.8-", r.steps[1].file) && r.steps[1].id == 22
 end
+@testset "Numbers past typemax(Int): exact, not wrapped around" begin
+    # SymbolicUtils combines the Int numbers of like terms and factors in Int: it wrapped
+    # around (typemax(Int) x + typemax(Int) x was -2x) or threw (1.3.2 #885)
+    K = R2.K
+    X = OSR.intvar(K)
+    t = OSR.mul(K, [OSR.number(K, typemax(Int)), X])
+    @test isequal(OSR.add(K, [t, t]), OSR.mul(K, [OSR.number(K, 2 * big(typemax(Int))), X]))
+    p = OSR.mul(K, [OSR.number(K, 3037000500), OSR.symbol(K, :c)])
+    @test OSR.coef(OSR.mul(K, [p, OSR.number(K, 3037000500)])) == big(3037000500)^2
+    @test OSR.coef(OSR.pow(K, p, OSR.number(K, 3))) == big(3037000500)^3
+    @syms e::Real
+    u = x / sqrt(-44375b^4 + 576000b^3 * c * x + 576000b^2 * c^2 * x^2 + 5308416c^4 * x^4)
+    r = O.integrate(u, x, R2; timeout = 120, trace = true)
+    @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+end
+@testset "PolyQ of a product in a power of x: 1.4.3 #62" begin
+    # PolyQ[(a e + c d x^2)(d + e x^2), x^2, 2] was false: the terms were read as they stand
+    K = R2.K
+    @syms e::Real
+    u = (a - c * x^4) / (sqrt(a + b * x^2 + c * x^4) * (a * e + c * d * x^2) * (d + e * x^2))
+    r = O.integrate(u, x, R2; timeout = 120, trace = true)
+    @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+    @test occursin("1.4.3-", r.steps[1].file) && r.steps[1].id == 62
+end
