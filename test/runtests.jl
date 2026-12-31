@@ -203,3 +203,14 @@ end
         @test occursin("9.3-", r.steps[1].file) && r.steps[1].id == 37
     end
 end
+@testset "9.3 #67: NormalizeIntegrand collects like powers of x" begin
+    # 1.1.4.2 #325 to #327: 1/(a x^n + b x^n)^k is x^(-k n)/(a + b)^k
+    K = R2.K
+    @syms n::Real
+    for k in 1:3
+        u = 1 / (a * x^n + b * x^n)^k
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test occursin("9.3-", r.steps[1].file) && r.steps[1].id == 67
+    end
+end
