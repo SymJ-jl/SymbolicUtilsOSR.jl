@@ -222,3 +222,13 @@ end
     @test r.result !== nothing && OSR.verify(K, r.result, u, x)
     @test occursin("1.1.3.2-", r.steps[1].file) && r.steps[1].id == 111
 end
+@testset "1.1.1.3 #1065: a polynomial of degree 22 in time" begin
+    # (A + B x)(a + b x)^10 (d + e x)^k: ExpandIntegrand's coefficients were nested, and each
+    # match of its 22 terms made its bindings again; it took minutes
+    K = R2.K
+    @syms A::Real B::Real e::Real
+    u = (A + B * x) * (a + b * x)^10 * (d + e * x)^11
+    t = @elapsed r = O.integrate(u, x, R2; timeout = 120)
+    @test r !== nothing && OSR.verify(K, r, u, x)
+    @test t < 20
+end

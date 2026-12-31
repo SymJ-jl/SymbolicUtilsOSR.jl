@@ -19,7 +19,7 @@ the 1.2.1, 1.2.2.1 to 1.2.2.4, 1.2.3.1 to 1.2.3.4, 1.4.1, 1.4.2 and 9.3 files th
 to: 52 files, of whose 2,593 rules 2,505 load. They are in `data/rules` (only the pattern,
 conditions and result of each rule), from OpenSymbolicRules/Integration (MIT License, copyright (c)
 2026 Sébastien Celles). `order.txt` has them in RUBI's load order. On all 13,987 of RUBI's test
-problems for section 1.1, 30 s each, 13,977 are verified and none is wrong (SymJOSR: 13,979); the
+problems for section 1.1, 30 s each, 13,980 are verified and none is wrong (SymJOSR: 13,979); the
 table below is section 1.1.1.
 
 RUBI's test problems, each answer checked numerically (its derivative, to 1e-30 at two complex
