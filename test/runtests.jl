@@ -720,6 +720,29 @@ end
     @test r.result !== nothing && OSR.verify(K, r.result, u, x)
     @test startswith(r.steps[1].file, "9.3-") && r.steps[1].id == 33
 end
+@testset "PseudoBinomialPairQ and NormalizePseudoBinomial: 1.1.3.3 #54, #55" begin
+    K = R2.K
+    X = OSR.intvar(K)
+    s(e) = OSR.subst(K, e, x, X)
+    F(n, as...) = OSR.FUNCS[n](K, as...)
+    same(u, v) = OSR.isazero(K, OSR.sub(K, u, v))
+    @test count(r -> startswith(r.file, "1.1.3.3-") && r.id in (54, 55), R2.rules) == 2
+    # a + (c + d x)^n, n > 2: x^3 + 3x^2 + 3x = (1 + x)^3 - 1, and (1 + 2x)^3 + 4
+    u, v, w = s(x^3 + 3x^2 + 3x), s(x^3 + 3x^2 + 3x + 3), s(8x^3 + 12x^2 + 6x + 5)
+    @test F("PseudoBinomialPairQ", u, v, X)
+    @test !F("PseudoBinomialPairQ", u, w, X)                      # c + d x differs
+    @test !F("PseudoBinomialPairQ", u, s(x^3 + 1), X)             # x^3 + 1: c = 0
+    @test !F("PseudoBinomialPairQ", s(x^2 + 2x + 3), s(x^2 + 2x), X)   # degree 2
+    @test !F("PseudoBinomialPairQ", u, s(x^4 + 1), X)             # other degrees
+    @test same(F("NormalizePseudoBinomial", w, X), s(4 + (1 + 2x)^3))
+    @test any(OSR.ispow, OSR.terms(K, F("NormalizePseudoBinomial", u, X)))   # (1 + x)^3 - 1
+    @test_throws OSR.OSRError F("NormalizePseudoBinomial", s((1 + x)^3 |> SymbolicUtils.expand), X)  # a = 0
+    # 1.3.2 #877
+    u = 1 / (x * (3 + 3x + x^2) * OSR.pow(K, 3 + 3x + 3x^2 + x^3, OSR.number(K, 1 // 3)))
+    r = O.integrate(u, x, R2; timeout = 120, trace = true)
+    @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+    @test startswith(r.steps[1].file, "1.1.3.3-") && r.steps[1].id == 55
+end
 @testset "Partial fractions first, radicals of symbols as symbols: 1.3.1 #227" begin
     K = R2.K
     X = OSR.intvar(K)
