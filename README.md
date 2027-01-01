@@ -16,9 +16,12 @@ SymbolicUtilsOSR.integrate(1/((a + b*x)^2*(x + 1)), x, R; trace = true)   # and 
 
 It has RUBI's section 1.1, binomial products (the files 1.1.1.1 to 1.1.4.4 that RUBI loads), and
 the 1.2.1, 1.2.2.1 to 1.2.2.5, 1.2.2.8, 1.2.3.1 to 1.2.3.4, 1.3.1 to 1.3.4, 1.4.1 to 1.4.3 and 9.3
-files those hand integrals to: 59 files, of whose 2,764 rules 2,714 load (2,719 with Nemo). They are in `data/rules` (only
-the pattern, conditions and result of each rule), from OpenSymbolicRules/Integration (MIT License,
-copyright (c) 2026 Sébastien Celles). `order.txt` has them in RUBI's load order. On all 13,987 of
+files those hand integrals to: 59 files, of whose 2,764 rules 2,724 load (2,729 with Nemo). `src/rule_files.txt`
+has them in RUBI's load order. The rules come from OpenSymbolicRules/Integration (MIT License, copyright (c) 2026
+Sébastien Celles) through OSRIntegrationBase: by default its `osr-rules-condensed` artifact, the rule files of one
+Integration commit without their provenance, which Pkg downloads when the package is installed; or a checkout of
+Integration, with `ENV["OSR_RULES_DIR"]` or `OSRIntegrationBase.use_rules_dir!(dir)`; or a download of a branch,
+tag or commit, with `OSRIntegrationBase.update_rules!(; ref = "main")`. On all 13,987 of
 RUBI's test problems for section 1.1, 30 s each, 13,980 are verified and none is wrong (SymJOSR:
 13,979); the table below is section 1.1.1.
 
