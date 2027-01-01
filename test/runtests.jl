@@ -483,3 +483,28 @@ end
         @test startswith(r.steps[1].file, "1.3.3-") && r.steps[1].id == 1000
     end
 end
+@testset "PolynomialInQ, PolynomialInSubst and ExpandOverRoots: 9.3 #58" begin
+    K = R2.K
+    X = OSR.intvar(K)
+    s(e) = OSR.subst(K, e, x, X)
+    Q, S = OSR.FUNCS["PolynomialInQ"], OSR.FUNCS["PolynomialInSubst"]
+    # x^2 and 1 - x^2 are polynomials in 1 + x^2 (in x^2, its part with x); x^3 is not
+    @test Q(K, s(x^2), s(1 + x^2), X) && Q(K, s(1 - x^2), s(1 + x^2), X) && Q(K, s(x^4 + 3), s(2x^2), X)
+    @test !Q(K, s(x^3), s(1 + x^2), X) && !Q(K, s(x), s(1 + x^2), X)
+    # the polynomial in x: with 1 + x^2 = y, x^2 = y - 1; with 1 - x^2 = y, x^2 = 1 - y
+    @test OSR.isazero(K, OSR.sub(K, S(K, s(x^2), s(1 + x^2), X), s(x - 1)))
+    @test OSR.isazero(K, OSR.sub(K, S(K, s(x^2), s(1 - x^2), X), s(1 - x)))
+    @test OSR.isazero(K, OSR.sub(K, S(K, s(x^4), s(2x^2), X), s(x^2 / 4)))
+    # over the roots of 2 + x^4: four terms, each over a linear
+    v = OSR.FUNCS["ExpandOverRoots"](K, s((x - 1) / (2 + x^4)), X)
+    @test length(OSR.terms(K, v)) == 4 && OSR._same_values(K, v, s((x - 1) / (2 + x^4)), X)
+    # 9.3 #58 renamed ExpandIntegrand to ExpandOverRoots (OSRIntegrationBase's HOST_EDITS)
+    r58 = R2.rules[findfirst(r -> startswith(r.file, "9.3-") && r.id == 58, R2.rules)]
+    @test occursin("ExpandOverRoots", string(r58.result)) && !occursin("ExpandIntegrand", string(r58.result))
+    # 1.3.1 #389 and #392
+    for u in (x^2 / ((x^2 + 1)^4 + 2), (1 - x^2) / (a + b * (x^2 - 1)^4))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test startswith(r.steps[1].file, "9.3-") && r.steps[1].id == 58
+    end
+end
