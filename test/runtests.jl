@@ -413,3 +413,33 @@ end
         @test occursin("9.3-", r.steps[1].file) && r.steps[1].id == 34
     end
 end
+@testset "RationalFunctionExpand and RationalFunctionQ: 9.3 #43, #46" begin
+    K = R2.K
+    X = OSR.intvar(K)
+    s(e) = OSR.subst(K, e, x, X)
+    RFE, RFQ = OSR.FUNCS["RationalFunctionExpand"], OSR.FUNCS["RationalFunctionQ"]
+    @syms e::Real f::Real n::Real
+    @test RFQ(K, s((1 + x^2) / (x * (a + b * x)^3)), X) && !RFQ(K, s(sqrt(x) / (1 + x)), X) &&
+          !RFQ(K, s((1 + x)^n), X)
+    # partial fractions over the denominator's own factors, the same function as u
+    same(u, v) = OSR.issum(v) && OSR._same_values(K, u, v, X)
+    u = s(1 / ((a + b * (c + d * x)^3) * x))                  # over x and a + b (c + d x)^3
+    v = RFE(K, u, X)
+    @test same(u, v) && length(OSR.terms(K, v)) == 2
+    u = s((1 + x^2 + x^3) / (x * (-1 + x) * (1 + x + x^2) * (1 + x^2)^3))   # (x^2 + 1)^3: three terms
+    v = RFE(K, u, X)
+    @test same(u, v) && length(OSR.terms(K, v)) == 6
+    # a power of a linear function with a symbolic exponent: over the cubic's three roots
+    u = s((e + f * x)^n * x^2 / (a + b * x^3))
+    v = RFE(K, u, X)
+    @test same(u, v) && length(OSR.terms(K, v)) == 3
+    # nothing to expand: u itself
+    @test isequal(RFE(K, s(1 / (a + b * x)), X), s(1 / (a + b * x)))
+    # 1.3.1 #107, #308 and 1.3.2 #166
+    for u in (1 / ((a + b * (c + d * x)^3) * x), (1 + x^2 + x^3) / (x * (-1 + x) * (1 + x + x^2) * (1 + x^2)^3),
+              (e + f * x)^n * x^2 / (a + b * x^3))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test any(t -> occursin("9.3-", t.file) && t.id in (43, 46), r.steps)
+    end
+end
