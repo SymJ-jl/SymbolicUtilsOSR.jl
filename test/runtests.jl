@@ -656,9 +656,11 @@ end
     r = O.integrate(u, x, R2; timeout = 120, trace = true)
     @test r.result !== nothing && OSR.verify(K, r.result, u, x) && r.steps[1].id == 10
     # cancel: SymbolicUtils' simplify_fractions in Int wrapped 2^70 around to 0 (1.3.1 #227)
-    k = 2^35
-    u = s((1 + k * sqrt(a) / a * x + x^2) * (1 - k * sqrt(a) / a * x + x^2))
-    @test OSR._same_values(K, u, OSR.cancel(K, u), X)
+    # (k an integer, a rational, a complex number; and with a float beside it)
+    for k in (2^35, 2^35 // 3, 2^35 * im), f in (1, 0.5)
+        u = s((f + k * sqrt(a) / a * x + x^2) * (1 - k * sqrt(a) / a * x + x^2))
+        @test OSR._same_values(K, u, OSR.cancel(K, u), X)
+    end
     # and a denominator that is zero is an error, not the number 1//0
     @test_throws OSR.OSRError OSR.cancel(K, 1 / ((a + 1)^2 - a^2 - 2a - 1) + 1 / b)
     # isazero is relative to the size of u's parts: a^2/10^700 is not zero, and the quartic
