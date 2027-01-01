@@ -671,3 +671,17 @@ end
     q = OSR.mul(K, [tiny, s(a^2 + a * b * x + c * x^2 + a * b * x^3 + a^2 * x^4)])
     @test length(OSR.polycoeffs(K, OSR.expand(K, q), X)) == 5
 end
+@testset "1.2.2.5 and 1.2.2.8: P(x) (d + e x)^q (a + b x^2 + c x^4)^p" begin
+    K = R2.K
+    @test count(r -> startswith(r.file, "1.2.2.5-"), R2.rules) == 10
+    @test count(r -> startswith(r.file, "1.2.2.8-"), R2.rules) == 21
+    # 1.3.2 #193 (1.2.2.8 #2) and #863 (1.2.2.5 #9)
+    @syms e::Real
+    u193 = 1 / ((d + e * x) * sqrt(a + c * x^4))
+    u863 = x / sqrt(a + b * c^4 + 4b * c^3 * d * x + 6b * c^2 * d^2 * x^2 + 4b * c * d^3 * x^3 + b * d^4 * x^4)
+    for (u, f, id) in ((u193, "1.2.2.8-", 2), (u863, "1.2.2.5-", 9))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test startswith(r.steps[1].file, f) && r.steps[1].id == id
+    end
+end
