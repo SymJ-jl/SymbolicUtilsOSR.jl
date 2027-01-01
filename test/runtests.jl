@@ -543,3 +543,32 @@ end
         @test startswith(r.steps[1].file, first[1]) && r.steps[1].id == first[2]
     end
 end
+@testset "NonsumQ, PowerVariableExpn and AlgebraicFunctionQ: 9.3 #49, #50" begin
+    K = R2.K
+    X = OSR.intvar(K)
+    s(e) = OSR.subst(K, e, x, X)
+    N(v) = OSR.number(K, v)
+    F(n, as...) = OSR.FUNCS[n](K, as...)
+    @test F("NonsumQ", s(a * x^2)) && !F("NonsumQ", s(a + x))
+    # sqrt(a + b x^4) with m = 0: a function of x^4, so {x^0 sqrt(a + b x), 4, 1}
+    lst = F("PowerVariableExpn", s(sqrt(a + b * x^4)), N(0), X)
+    @test lst isa Vector && isequal(lst[2], N(4)) && OSR.isonenum(lst[3])
+    @test OSR.isazero(K, OSR.sub(K, lst[1], s(sqrt(a + b * x))))
+    # with m = 6 and x^4: the GCD 2, x^3 sqrt(a + b x^2)
+    lst = F("PowerVariableExpn", s(sqrt(a + b * x^4)), N(6), X)
+    @test isequal(lst[2], N(2)) && OSR.isazero(K, OSR.sub(K, lst[1], s(x^3 * sqrt(a + b * x^2))))
+    # (d x)^m: n = m and c = d (SymbolicUtils writes (2 x)^3 as 8 x^3); x^2 and x^3 together have
+    # no common degree
+    lst = F("PowerVariableExpn", s(sqrt(a + (d * x)^m)), N(0), X)
+    @test isequal(lst[2], m) && isequal(lst[3], d) && OSR.isazero(K, OSR.sub(K, lst[1], s(sqrt(a + x))))
+    @test F("PowerVariableExpn", s(sqrt(a + x^2 + x^3)), N(0), X) === false
+    @test F("AlgebraicFunctionQ", s(sqrt(a + x^2) / x), X) && !F("AlgebraicFunctionQ", s(exp(x) + x), X)
+    @test !F("AlgebraicFunctionQ", s(x^c), X) && F("AlgebraicFunctionQ", s(x^c), X, true)
+    # 1.3.2 #510 and #655
+    @syms n::Real
+    for u in (1 / (sqrt(b * (c * (d * x)^m)^n + a) * x), (x^2 - 1) / (sqrt(a + (1 / x^2 - 1) * b) * x^3))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test any(t -> startswith(t.file, "9.3-") && t.id == 49, r.steps)
+    end
+end
