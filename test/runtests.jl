@@ -2,7 +2,8 @@ using Test, SymbolicUtils, SymbolicUtilsOSR, Nemo   # Nemo: Factor (the extensio
 import OSRIntegrationBase as OSR
 const O = SymbolicUtilsOSR
 const DATA = joinpath(@__DIR__, "..", "data")
-const FILES = OSR.rule_files(joinpath(DATA, "rules"))
+const FILES = O.rule_files()
+@test basename.(FILES) == O.RULE_FILES
 @syms x::Real a::Real b::Real c::Real d::Real m::Real
 t(f, as...) = SymbolicUtils.term(f, as...; type = Real)
 # "pushfree" as an argument: needs MatchMaker with matchmaker-segment-fix.patch

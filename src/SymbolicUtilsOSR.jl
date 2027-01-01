@@ -33,13 +33,25 @@ function OSR.after_rules(K::SUKernel, st, u, depth)
     w === nothing ? OSR.mixed_root_int(K, st, u, depth) : w
 end
 
+# The rule files this package loads, in RUBI's load order (with three 1.2.1 files RUBI does
+# not load)
+const RULE_FILES = [l for l in eachline(joinpath(@__DIR__, "rule_files.txt")) if !isempty(l)]
+
+"""
+    rule_files()
+
+The paths of the rule files `load_rules()` loads, in the OSR rules in use: by default,
+OSRIntegrationBase's osr-rules-condensed artifact (see `OSRIntegrationBase.rules_dir`).
+"""
+rule_files() = OSR.rule_files(OSR.rules_dir(); files = RULE_FILES)
+
 """
     load_rules([files]; pushfree = false, keep)
 
 The rules of OSR rule files, for SymbolicUtils expressions (`keep(file, id)`: which ones).
-Without `files`, those of this package's `data/rules`.
+Without `files`, those of [`rule_files`](@ref).
 """
-load_rules(; kw...) = load_rules(OSR.rule_files(joinpath(pkgdir(@__MODULE__), "data", "rules")); kw...)
+load_rules(; kw...) = load_rules(rule_files(); kw...)
 load_rules(files; pushfree::Bool = false, kw...) = OSR.load_rules(SUKernel(pushfree), files; kw...)
 
 """
