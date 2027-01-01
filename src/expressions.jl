@@ -215,10 +215,23 @@ end
 const MAX_CANCEL = Ref(2_000)
 function OSR.cancel(K::SUKernel, u::Expr_)
     OSR.treesize(K, u, MAX_CANCEL[]) > MAX_CANCEL[] && return u
+    # a denominator that is a sum with one fraction, 1/(y + 1/x), is put over one denominator
+    # first: simplify_fractions does that only for a sum with two or more (needs_div_rules). (All
+    # such sums, x + 1/x too, took 1.3.1 #19 past the time limit; with 1/(y + 1/x)^2 too, it
+    # gave a 43,000-leaf answer that did not verify.)
+    _lone_fraction_denominator(u) && (u = try SU.flatten_fractions(u) catch err; err isa InterruptException && rethrow(); u end)
     v = try SU.simplify_fractions(u) catch err; err isa InterruptException && rethrow(); return u end
     v = v isa Expr_ ? v : number(K, v)
     (_inexact(v) && !_inexact(u)) && return u
     v
+end
+_lone_fraction_sum(u) = SU.iscall(u) && SU.operation(u) === (+) && count(SU.has_div, SU.arguments(u)) == 1
+function _lone_fraction_denominator(u)
+    SU.iscall(u) || return false
+    f, as = SU.operation(u), SU.arguments(u)
+    (f === (/) && _lone_fraction_sum(as[2])) && return true
+    (f === (^) && _lone_fraction_sum(as[1]) && isnum(as[2]) && isreal(numval(as[2])) && numval(as[2]) < 0) && return true
+    any(_lone_fraction_denominator, as)
 end
 _inexact(u::Expr_) = isnum(u) ? !_exact(numval(u)) : SU.iscall(u) && any(_inexact, SU.arguments(u))
 # u/v in lowest terms is (u/g)/(v/g)
