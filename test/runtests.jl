@@ -389,3 +389,27 @@ end
     @test r.result !== nothing && OSR.verify(K, r.result, u, x)
     @test occursin("9.3-", r.steps[1].file) && r.steps[1].id == 6
 end
+@testset "SubstForFractionalPowerOfLinear and SubstForFractionalPowerQ: 9.3 #34" begin
+    K = R2.K
+    X = OSR.intvar(K)
+    s(e) = OSR.subst(K, e, x, X)
+    F, Q = OSR.FUNCS["SubstForFractionalPowerOfLinear"], OSR.FUNCS["SubstForFractionalPowerQ"]
+    # u = sqrt(1 + 2x)/x: t = sqrt(1 + 2x), x = (t^2 - 1)/2, dx = t dt, so ∫ u dx =
+    # ∫ 2t^2/(t^2 - 1) dt; n = 2, and n c v is 2t^2/(t^2 - 1)
+    v, n, l, c = F(K, s(sqrt(1 + 2x) / x), X)
+    @test isequal(n, OSR.number(K, 2)) && isequal(l, s(1 + 2x))
+    @test OSR.isazero(K, OSR.cancel(K, OSR.sub(K, OSR.mul(K, [n, c, v]), s(2x^2 / (x^2 - 1)))))
+    # the least common denominator of the exponents: (1 + x)^(1/2) and (1 + x)^(1/3) give 6
+    @test isequal(F(K, s((1 + x)^(1 // 2) / (1 + (1 + x)^(1 // 3))), X)[2], OSR.number(K, 6))
+    # no fractional power of a linear function: False. With powers of two (as RUBI's) the
+    # first is substituted for, and SubstForFractionalPowerQ, 9.3 #34's other guard, refuses
+    @test F(K, s(x^2 + 1), X) === false && F(K, s(sqrt(x^2 + 1)), X) === false
+    @test !Q(K, s(sqrt(1 + x) * sqrt(2 + x)), F(K, s(sqrt(1 + x) * sqrt(2 + x)), X)[3], X)
+    @test Q(K, s(sqrt(1 + 2x) / x), s(1 + 2x), X) && !Q(K, s(sqrt(1 + 2x) * sqrt(x^2 + 1)), s(1 + 2x), X)
+    # 1.3.2 #538; and #560, where 9.3 #34 applies three times, for the nested roots
+    for u in (1 / (4 + (4 - x)^(1 // 2) - x), (1 + (1 + (1 + x^(1 // 2))^(1 // 2))^(1 // 2))^(1 // 2))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test occursin("9.3-", r.steps[1].file) && r.steps[1].id == 34
+    end
+end
