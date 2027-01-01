@@ -743,3 +743,25 @@ end
     @test r.result !== nothing && OSR.verify(K, r.result, u, x)
     @test startswith(r.steps[1].file, "1.1.3.3-") && r.steps[1].id == 55
 end
+@testset "Partial fractions first, radicals of symbols as symbols: 1.3.1 #227" begin
+    K = R2.K
+    X = OSR.intvar(K)
+    s(e) = OSR.subst(K, e, x, X)
+    same(u, v) = OSR.isazero(K, OSR.sub(K, u, v))
+    @syms A::Real B::Real C::Real D::Real
+    r = sqrt(8a^2 - 4a * c + b^2)
+    q1, q2 = 1 + (b + r) / (2a) * x + x^2, 1 + (b - r) / (2a) * x + x^2
+    u = s((A + B * x + C * x^2 + D * x^3) / (q1 * q2))
+    # two terms, over q1 and over q2 (not P's four terms over q1 q2)
+    v = OSR.apart_symbolic_radicals(K, u, X)
+    @test v !== nothing && length(OSR.terms(K, v)) == 2 && same(u, v)
+    w = OSR.expand_integrand(K, u, X)
+    @test length(OSR.terms(K, w)) == 2 && same(u, w)
+    # a radical with x in it is not a coefficient
+    @test OSR.apart_symbolic_radicals(K, s(1 / ((x + sqrt(x)) * (x + 1))), X) === nothing
+    # 1.3.1 #227: through 1.3.2 #2's factors
+    u = (A + B * x + C * x^2 + D * x^3) / (a + b * x + c * x^2 + b * x^3 + a * x^4)
+    r = O.integrate(u, x, R2; timeout = 120, trace = true)
+    @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+    @test startswith(r.steps[1].file, "1.3.2-") && r.steps[1].id == 2
+end
