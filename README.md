@@ -48,7 +48,7 @@ which needed a file that was not loaded then (with the rest of 1.1 it is integra
 | Operation | Where |
 |---|---|
 | `cancel`, `gcd` | each kernel, with its package's own: `simplify_fractions` in SymbolicUtils (its gcd of polynomials is behind that), `cancel` and `gcd` in SymJ |
-| `factor` | SymJ's own; SymbolicUtils has none without Nemo (an extension of Symbolics.jl), so the default, no factoring |
+| `factor` | SymJ's own; for SymbolicUtils, Nemo's over the rationals, with `using Nemo` (a package extension). Without Nemo there is no factoring, and the rules that use `Factor` (1.3.3 #8 to #12) do not load |
 | `expand`, `derivative` | a default in the base; SymJ uses its own |
 | `divrem`, partial fractions, expansion in powers of one linear function, RUBI's `Simp` and `Rt` | the base, on the kernel's accessors |
 

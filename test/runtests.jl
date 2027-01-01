@@ -1,4 +1,4 @@
-using Test, SymbolicUtils, SymbolicUtilsOSR
+using Test, SymbolicUtils, SymbolicUtilsOSR, Nemo   # Nemo: Factor (the extension)
 import OSRIntegrationBase as OSR
 const O = SymbolicUtilsOSR
 const DATA = joinpath(@__DIR__, "..", "data")
@@ -103,10 +103,11 @@ end
 @testset "1.1.3.2 #87: x^m (a + b x^n)^p with GCD[m + 1, n] > 1" begin
     # without GCD, #87 did not load, and #115 (meant for other m) gave a wrong answer
     K = R2.K
-    for u in (x / (729 - 64x^6), (9 - 6x + 4x^2) / (729 - 64x^6))
+    # (with Factor, 1.4.1 #81 cancels the second's 9 - 6x + 4x^2 first, and #87 is not needed)
+    for (u, by87) in ((x / (729 - 64x^6), true), ((9 - 6x + 4x^2) / (729 - 64x^6), !OSR.has_factor(K)))
         r = O.integrate(u, x, R2; timeout = 120, trace = true)
         @test OSR.verify(K, r.result, u, x)
-        @test any(s -> occursin("1.1.3.2-", s.file) && s.id == 87, r.steps)
+        @test any(s -> occursin("1.1.3.2-", s.file) && s.id == 87, r.steps) == by87
     end
 end
 @testset "1.1.3.1 #53 and 1.1.3.2 #89: 1/(a + b x^4), x^2/(a + b x^4) with a/b > 0, in elementary functions" begin
@@ -314,11 +315,14 @@ end
     # A step between deadline checks still takes up to a few seconds (a GCD in six
     # parameters), and its first run compiles, so the first run is not timed and the
     # bound is generous: it is for runs of minutes.
+    # (with Factor, 1.3.3 #10 splits s into its three linear factors, and the integral takes
+    # seconds: the rules without Factor's)
     K = R2.K
+    Rn = O.load_rules(FILES; keep = (f, id) -> !(startswith(basename(f), "1.3.3-") && 8 <= id <= 12))
     @syms e::Real f::Real
     s = a * c * e + (a * c * f + a * d * e + b * c * e) * x + (a * d * f + b * c * f + b * d * e) * x^2 + b * d * f * x^3
-    O.integrate(1 / s^3, x, R2; timeout = 5)
-    t = @elapsed r = O.integrate(1 / s^3, x, R2; timeout = 5, trace = true)
+    O.integrate(1 / s^3, x, Rn; timeout = 5)
+    t = @elapsed r = O.integrate(1 / s^3, x, Rn; timeout = 5, trace = true)
     @test r.status === :timeout
     @test t < 20
     # a shared part is counted each time it occurs
@@ -570,5 +574,34 @@ end
         r = O.integrate(u, x, R2; timeout = 120, trace = true)
         @test r.result !== nothing && OSR.verify(K, r.result, u, x)
         @test any(t -> startswith(t.file, "9.3-") && t.id == 49, r.steps)
+    end
+end
+struct NoFactor <: OSR.Kernel end
+@testset "Factor with Nemo: 1.3.3 #8-#12" begin
+    K = R2.K
+    X = OSR.intvar(K)
+    s(e) = OSR.subst(K, e, x, X)
+    fac(u) = OSR.factor(K, s(u))
+    same(u, v) = OSR.isazero(K, OSR.sub(K, u, v))
+    # the head is defined only for a kernel that factors
+    @test OSR.has_factor(K) && OSR.head_function(NoFactor(), "Factor") === nothing
+    @test all(i -> any(r -> startswith(r.file, "1.3.3-") && r.id == i, R2.rules), 8:12)
+    # over Q, in several variables, a quotient as its numerator's and denominator's factors
+    q = fac(x^4 - 1)
+    @test OSR.isprod(q) && length(OSR.factorpairs(q)) == 3 && same(q, s(x^4 - 1))
+    q = fac(x^3 - a^3)
+    @test OSR.isprod(q) && same(q, s(x^3 - a^3))
+    q = fac(a * x^2 + 2a * x + a)
+    @test same(q, s(a * (x + 1)^2)) && OSR.isprod(q)
+    @test same(fac((x^2 - 1) / (x^3 + 1)), s((x - 1) / (x^2 - x + 1)))
+    # nothing to factor, or a float: u as it was
+    @test isequal(fac(x^2 + 1), s(x^2 + 1)) && isequal(fac(x^2 - 2.0), s(x^2 - 2.0))
+    # 1.3.1 #69 (1.3.3 #10) and #76 (1.3.3 #8, a partial fraction of degree 18)
+    @syms e::Real f::Real
+    s3 = a * c * e + (a * c * f + a * d * e + b * c * e) * x + (a * d * f + b * c * f + b * d * e) * x^2 + b * d * f * x^3
+    for (u, id) in ((1 / (1 + x^2 + x^3 + x^5), 10), (1 / (3 - 19x^2 + 32x^4 - 16x^6)^3, 8), (1 / s3^3, 10))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test any(t -> startswith(t.file, "1.3.3-") && t.id == id, r.steps)
     end
 end
