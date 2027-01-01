@@ -605,3 +605,37 @@ struct NoFactor <: OSR.Kernel end
         @test any(t -> startswith(t.file, "1.3.3-") && t.id == id, r.steps)
     end
 end
+@testset "partial fractions over roots of numbers: 1.3.3 #14" begin
+    K = R2.K
+    X = OSR.intvar(K)
+    N(v) = OSR.number(K, v)
+    P(b, e) = OSR.pow(K, N(b), N(e))
+    same(u, v) = OSR.isazero(K, OSR.sub(K, u, v))
+    # the field of 12^(1/3) and (-1)^(1/3): a number in one form, inverses exact
+    F = OSR.RadField(K, [(big(-1) // 1, 3), (big(12) // 1, 3)])
+    @test F.degs == [2, 3]
+    w, g = OSR._to_rad(F, P(-1, 1 // 3)), OSR._to_rad(F, P(12, 1 // 3))
+    @test OSR._to_rad(F, P(-1, 2 // 3)).v == OSR.add(F, [w, OSR.number(F, -1)]).v       # ω^2 = ω - 1
+    @test OSR.pow(F, w, OSR.number(F, 3)).v == OSR.number(F, -1).v
+    @test OSR.pow(F, g, OSR.number(F, 3)).v == OSR.number(F, 12).v
+    z = OSR.add(F, [OSR.number(F, 2), OSR.mul(F, [w, g])])
+    @test OSR._rmul(F, z, OSR._rinv(F, z)).v == OSR.number(F, 1).v
+    @test same(OSR._from_rad(F, z), OSR.add(K, [N(2), OSR.mul(K, [P(-1, 1 // 3), P(12, 1 // 3)])]))
+    # a root of a negative number is (-1)^(1/q) |b|^(1/q); a root of a q-th power has no generator
+    @test OSR._to_rad(F, P(-12, 1 // 3)).v == OSR._rmul(F, w, g).v
+    @test OSR.RadField(K, [(big(8) // 1, 3)]) === nothing
+    # 1.3.3 #14's product for 1.3.1 #155: 6 terms over the three quadratics
+    k = OSR.mul(K, [N(108), P(12, 1 // 3)])
+    q(c) = OSR.add(K, [N(648), OSR.mul(K, [N(3), c, k, X]), OSR.mul(K, [N(108), OSR.pow(K, X, N(2))])])
+    u = OSR.mul(K, [OSR.pow(K, X, N(4)), (OSR.pow(K, q(c), N(-2)) for c in (N(1), OSR.neg(K, P(-1, 1 // 3)), P(-1, 2 // 3)))...])
+    v = OSR.expand_integrand(K, u, X)
+    @test OSR.issum(v) && length(OSR.terms(K, v)) == 6 && OSR._same_values(K, u, v, X)
+    # with a symbol in a coefficient: not this
+    @test OSR.apart_radical(K, OSR.subst(K, a * x / (x^2 + 2) / (x + 1), x, X), X) === nothing
+    # 1.3.1 #157 and #151
+    for u in (x^2 / (x^6 + 18x^4 + 324x^3 + 108x^2 + 216)^2, x^8 / (x^6 + 18x^4 + 324x^3 + 108x^2 + 216)^2)
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test any(t -> startswith(t.file, "1.3.3-") && t.id == 14, r.steps)
+    end
+end
