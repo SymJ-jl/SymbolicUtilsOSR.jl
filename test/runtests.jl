@@ -765,3 +765,21 @@ end
     @test r.result !== nothing && OSR.verify(K, r.result, u, x)
     @test startswith(r.steps[1].file, "1.3.2-") && r.steps[1].id == 2
 end
+@testset "Constants that expand to 0: 1.2.2.2 #994-#1035" begin
+    # RUBI's tests write 0 as 2 + 2a - 2(1 + a), which SymbolicUtils keeps: a rule took it for
+    # a nonzero a or b and divided by it (12 wrong answers)
+    K = R2.K
+    z = 2 + 2a - 2(1 + a)
+    same(u, v) = OSR.isazero(K, OSR.sub(K, u, v))
+    # (the zero gone from the expression itself, not only in value)
+    w = OSR.collapse_constants(K, x^3 / sqrt(c + z * x^4), x)
+    @test same(w, x^3 / sqrt(c)) && !occursin("1 + a", string(w))
+    w = OSR.collapse_constants(K, x^4 / sqrt(z + b * x^2 + c * x^4), x)
+    @test same(w, x^4 / sqrt(b * x^2 + c * x^4)) && !occursin("1 + a", string(w))
+    # (what expands to something no smaller stays as it is)
+    @test isequal(OSR.collapse_constants(K, (a + b)^2 * x, x), (a + b)^2 * x)
+    for u in (x^3 / sqrt(c + z * x^4), x^4 / sqrt(z + b * x^2 + c * x^4), 1 / (x * sqrt(a + z * x^4)))
+        r = O.integrate(u, x, R2; timeout = 120)
+        @test r !== nothing && OSR.verify(K, r, u, x)
+    end
+end
