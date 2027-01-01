@@ -220,11 +220,41 @@ function OSR.cancel(K::SUKernel, u::Expr_)
     # such sums, x + 1/x too, took 1.3.1 #19 past the time limit; with 1/(y + 1/x)^2 too, it
     # gave a 43,000-leaf answer that did not verify.)
     _lone_fraction_denominator(u) && (u = try SU.flatten_fractions(u) catch err; err isa InterruptException && rethrow(); u end)
-    v = try SU.simplify_fractions(u) catch err; err isa InterruptException && rethrow(); return u end
-    v = v isa Expr_ ? v : number(K, v)
+    v = try SU.simplify_fractions(_widen(u)) catch err; err isa InterruptException && rethrow(); return u end
+    v = v isa Expr_ ? _narrow(v) : number(K, v)
     (_inexact(v) && !_inexact(u)) && return u
+    # a denominator that is zero: SymbolicUtils makes 1/(a - a) the number 1//0 (1.3.1 #227,
+    # after 9.3 #10's SimplifyIntegrand, gave an answer with (1//0) x in it)
+    (_infinite(v) && !_infinite(u)) && throw(OSR.OSRError("cancel: division by zero"))
     v
 end
+# u with its numbers in BigInt, for simplify_fractions: its polynomial arithmetic is in the
+# numbers' own type, and in Int it wraps around. Multiplying out (1 + k s x + x^2)(1 - k s x +
+# x^2) with k = 2^35 gave 1 + 2x^2 + x^4, k^2 = 2^70 being 0 in Int (1.3.1 #227, after
+# 1.3.2 #2 and 9.3 #10, got a wrong answer from that). Its result has them back as Int where
+# they fit, as the kernel keeps numbers. Only when u has a number past WIDEN: with BigInt,
+# simplify_fractions leaves products unexpanded more often and is slower, and 1.3.1 #254
+# took another path, past the time limit.
+const WIDEN = Ref{Int}(2^20)
+_widen(u::Expr_) = _has_large(u) ? _renumber(u, _bigger) : u
+_has_large(u::Expr_) = isnum(u) ? _large(numval(u)) : SU.iscall(u) && any(_has_large, SU.arguments(u))
+_large(v::Integer) = abs(v) >= WIDEN[]
+_large(v::Rational) = _large(numerator(v)) || _large(denominator(v))
+_large(v::Complex) = _large(real(v)) || _large(imag(v))
+_large(v) = false
+_narrow(u::Expr_) = _renumber(u, _small)
+function _renumber(u::Expr_, f)
+    isnum(u) && return (v = numval(u); w = f(v); w === v ? u : _const(w))
+    SU.iscall(u) || return u
+    as = SU.arguments(u)
+    bs = map(a -> _renumber(a, f), as)
+    all(i -> bs[i] === as[i], eachindex(as)) ? u : SU.maketerm(Expr_, SU.operation(u), bs, SU.metadata(u))
+end
+_bigger(v::Integer) = v isa BigInt ? v : big(v)
+_bigger(v::Rational) = v isa Rational{BigInt} ? v : Rational{BigInt}(v)
+_bigger(v::Complex{<:Union{Integer,Rational}}) = complex(_bigger(real(v)), _bigger(imag(v)))
+_bigger(v) = v
+_infinite(u::Expr_) = isnum(u) ? !isfinite(numval(u)) : SU.iscall(u) && any(_infinite, SU.arguments(u))
 _lone_fraction_sum(u) = SU.iscall(u) && SU.operation(u) === (+) && count(SU.has_div, SU.arguments(u)) == 1
 function _lone_fraction_denominator(u)
     SU.iscall(u) || return false

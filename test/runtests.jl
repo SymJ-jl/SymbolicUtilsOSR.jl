@@ -639,3 +639,33 @@ end
         @test any(t -> startswith(t.file, "1.3.3-") && t.id == 14, r.steps)
     end
 end
+@testset "SimplerIntegrandQ: 9.3 #10; cancel and isazero on large numbers" begin
+    K = R2.K
+    X = OSR.intvar(K)
+    s(e) = OSR.subst(K, e, x, X)
+    N(v) = OSR.number(K, v)
+    F(n, as...) = OSR.FUNCS[n](K, as...)
+    @test any(r -> startswith(r.file, "9.3-") && r.id == 10, R2.rules)
+    # smaller by leaf count; rational and not; lower degrees; common factors cancelled first
+    @test F("SimplerIntegrandQ", s(1 / (x + 1)), s((a * x + a) / ((x + 1)^2 * a)), X)
+    @test F("SimplerIntegrandQ", s(x^2 / (x^4 + 2)), s(sqrt(x)), X)
+    @test !F("SimplerIntegrandQ", s(sqrt(x)), s(1 / (x + 1)), X)
+    @test F("SimplerIntegrandQ", s(x / (x^2 + 1)), s(x^3 / (x^4 + x^2)), X)
+    # 1.3.1 #377, by 9.3 #10
+    u = 1 / ((10x / (x^2 + 1) + 3) * (x^2 + 1))
+    r = O.integrate(u, x, R2; timeout = 120, trace = true)
+    @test r.result !== nothing && OSR.verify(K, r.result, u, x) && r.steps[1].id == 10
+    # cancel: SymbolicUtils' simplify_fractions in Int wrapped 2^70 around to 0 (1.3.1 #227)
+    k = 2^35
+    u = s((1 + k * sqrt(a) / a * x + x^2) * (1 - k * sqrt(a) / a * x + x^2))
+    @test OSR._same_values(K, u, OSR.cancel(K, u), X)
+    # and a denominator that is zero is an error, not the number 1//0
+    @test_throws OSR.OSRError OSR.cancel(K, 1 / ((a + 1)^2 - a^2 - 2a - 1) + 1 / b)
+    # isazero is relative to the size of u's parts: a^2/10^700 is not zero, and the quartic
+    # with such coefficients keeps its degree
+    tiny = N(1 // big(10)^700)
+    @test !OSR.isazero(K, OSR.mul(K, [tiny, a^2]))
+    @test OSR.isazero(K, OSR.sub(K, OSR.mul(K, [sqrt(N(2)), sqrt(N(3))]), sqrt(N(6))))
+    q = OSR.mul(K, [tiny, s(a^2 + a * b * x + c * x^2 + a * b * x^3 + a^2 * x^4)])
+    @test length(OSR.polycoeffs(K, OSR.expand(K, q), X)) == 5
+end
