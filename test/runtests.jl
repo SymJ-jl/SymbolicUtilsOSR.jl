@@ -443,3 +443,43 @@ end
         @test any(t -> occursin("9.3-", t.file) && t.id in (43, 46), r.steps)
     end
 end
+@testset "Powers of negative numbers: (-1)^(1//3) times itself, exact" begin
+    K = R2.K
+    N(v) = OSR.number(K, v)
+    w, h = OSR.pow(K, N(-1), N(1 // 3)), OSR.pow(K, N(3 // 2), N(1 // 3))
+    w2 = OSR.pow(K, N(-1), N(2 // 3))
+    # SymbolicUtils' * and ^ made (-1)^(2//3) in floating point, a DomainError
+    @test isequal(OSR.mul(K, [w, w]), w2)
+    @test isequal(OSR.pow(K, OSR.mul(K, [h, w]), N(2)), OSR.mul(K, [OSR.pow(K, h, N(2)), w2]))
+    @test isequal(OSR.mul(K, [OSR.mul(K, [h, w]), OSR.mul(K, [h, w])]), OSR.mul(K, [OSR.pow(K, h, N(2)), w2]))
+    @test isequal(OSR.pow(K, OSR.mul(K, [w, x]), N(2)), OSR.mul(K, [w2, x^2]))
+    @test isequal(OSR.mul(K, [w, w, w]), N(-1))
+    @test isequal(OSR.cancel(K, OSR.mul(K, [h, w, x, OSR.inv_(K, OSR.mul(K, [h, w]))])), x)
+    # 1/(1 + r x + x^2/6) with r a product of such roots, in the discriminant of 1.2.1.1 #9
+    u = OSR.inv_(K, OSR.add(K, [N(1), OSR.mul(K, [h, w, x]), OSR.mul(K, [N(1 // 6), x^2])]))
+    r = O.integrate(u, x, R2; timeout = 60, trace = true)
+    @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+end
+@testset "Host rules; ExpandOverCubes: 1.3.3 #1000" begin
+    K = R2.K
+    X = OSR.intvar(K)
+    s(e) = OSR.subst(K, e, x, X)
+    # in the rules of its file, first, once
+    @test count(r -> startswith(r.file, "1.3.3-") && r.id == 1000, R2.rules) == 1
+    rs = OSR.with_host_rules("1.3.3-P(x)^p.json", Any[])
+    @test length(rs) == 1 && rs[1]["id"] == 1000
+    @test length(OSR.with_host_rules("1.3.3-P(x)^p.json", Any[Dict("result" => Any["ExpandOverCubes"])])) == 1
+    # u/Q over the three quadratics: Q = 216 + 108 x^2 + 324 x^3 + 18 x^4 + x^6 is
+    # 216 ((1 + x^2/6)^3 + (s x)^3), s^3 = 3/2
+    Q = x^6 + 18x^4 + 324x^3 + 108x^2 + 216
+    for u in (x, OSR.number(K, 1), x^4 + 2, 1 / x^2)
+        v = OSR.FUNCS["ExpandOverCubes"](K, s(u), s(Q), X)
+        @test OSR.issum(v) && OSR._same_values(K, v, s(u / Q), X)
+    end
+    # 1.3.1 #140 and #147
+    for u in (1 / (b^3 * x^6 + 9a * b^2 * x^4 + 27a^2 * c * x^3 + 27a^2 * b * x^2 + 27a^3), x / Q)
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test startswith(r.steps[1].file, "1.3.3-") && r.steps[1].id == 1000
+    end
+end

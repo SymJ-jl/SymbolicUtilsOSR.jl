@@ -80,6 +80,8 @@ function mul(K::SUKernel, us)
         rest[i] = k
     end
     iszero(c) && return number(K, c)
+    rest = _merge_negative_roots(K, rest)
+    isempty(rest) && return number(K, c)
     r = reduce(*, rest)
     # factors that cancel, x^(-k) x^k for a symbolic k: SymbolicUtils keeps both, and the
     # accessors see 1 while the expression still has x (1.4.1 #100's Int[x^(-n p q) x^(n p q)]);
@@ -88,6 +90,39 @@ function mul(K::SUKernel, us)
     isempty(p.pairs) && return number(K, c * _big(p.coef))
     isone(p.coef) || ((r, a) = (_unit(K, r), _big(p.coef)); c *= a)
     isone(c) ? r : _small(c) * r
+end
+
+# Powers of a negative number, (-1)^(1//3): SymbolicUtils' * puts two of them together as one
+# factor to the power 2, and its ^, taking that apart, gives (-1)^(2//3) in floating point, a
+# DomainError (_keep_exact_power is only for bases >= 0). Those of each number are combined
+# here, with pow, so each stays a factor to the power 1.
+_negative_root(b, e) = isnum(b) && (v = numval(b); v isa Real && v < 0) && isnum(e) && !isinteger(numval(e))
+_has_negative_root(u) = u isa Expr_ && _productlike(u) && any(((b, e),) -> _negative_root(b, e), _product(u).pairs)
+function _merge_negative_roots(K, us)
+    any(_has_negative_root, us) || return us
+    out, exps = Any[], Dict{Any,Rational{BigInt}}()
+    # (the powers of the other numbers too: (3//2)^(1//3) (3//2)^(-1//3) is 1)
+    for u in us
+        if !(u isa Expr_ && _productlike(u))
+            push!(out, u)
+            continue
+        end
+        p = _product(u)
+        isone(p.coef) || push!(out, number(K, p.coef))
+        for (b, e) in p.pairs
+            if isnum(b) && numval(b) isa Real && isnum(e) && !isinteger(numval(e))
+                k = numval(b)
+                exps[k] = get(exps, k, big(0) // 1) + numval(e)
+            else
+                push!(out, pow(K, b, e))
+            end
+        end
+    end
+    for (k, e) in exps
+        v = pow(K, number(K, k), number(K, e))
+        isnum(v) ? (isone(numval(v)) || push!(out, v)) : push!(out, v)
+    end
+    out
 end
 
 # u without its number
@@ -130,6 +165,10 @@ function pow(K::SUKernel, a::Expr_, b::Expr_)
             n isa Rational || return _term(^, a, b)
             q = denominator(n)
             return (q == 2 ? sqrt(a) : _term(root, a, _const(q)))^numerator(n)
+        end
+        # a product with a power of a negative number: factor by factor (see _merge_negative_roots)
+        if isinteger(n) && isprod(a) && _has_negative_root(a)
+            return mul(K, vcat([pow(K, number(K, coef(a)), b)], [pow(K, f, mul(K, [e, b])) for (f, e) in factorpairs(a)]))
         end
         # (a product's number raised here, in BigInt: see add)
         if isinteger(n) && isprod(a) && !isone(coef(a))
