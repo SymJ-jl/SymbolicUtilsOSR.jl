@@ -201,7 +201,9 @@ end
     for u in (sqrt((a + b * x^2) / x^2), x * sqrt((a + b * x^2) / x^2))
         r = O.integrate(u, x, R2; timeout = 120, trace = true)
         @test r.result !== nothing && OSR.verify(K, r.result, u, x)
-        @test occursin("9.3-", r.steps[1].file) && r.steps[1].id == 37
+        # (x sqrt(...) is x times a function of x^2: 9.3 #33, which loads first, takes x^2 for
+        # x, and #37 comes next)
+        @test any(s -> occursin("9.3-", s.file) && s.id == 37, r.steps)
     end
 end
 @testset "9.3 #67: NormalizeIntegrand collects like powers of x" begin
@@ -254,10 +256,13 @@ end
 end
 @testset "ReplaceAll: 1.1.3.8 #22" begin
     # (c + d x^3 + e x^6 + f x^9)/(x (a + b x^3)), 1.1.3.8 #227: Subst[..., x, x^3] /. x -> ...
+    # (without the file's rules with SubstFor, #3, #5, #12 and #15: #5, which loads first, takes
+    # this integrand as a function of x^3)
     K = R2.K
+    Rs = O.load_rules(FILES; keep = (f, id) -> !(startswith(basename(f), "1.1.3.8-") && id in (3, 5, 12, 15)))
     @syms e::Real f::Real
     u = (c + d * x^3 + e * x^6 + f * x^9) / ((a + b * x^3) * x)
-    r = O.integrate(u, x, R2; timeout = 120, trace = true)
+    r = O.integrate(u, x, Rs; timeout = 120, trace = true)
     @test r.result !== nothing && OSR.verify(K, r.result, u, x)
     @test occursin("1.1.3.8-", r.steps[1].file) && r.steps[1].id == 22
 end
@@ -684,4 +689,33 @@ end
         @test r.result !== nothing && OSR.verify(K, r.result, u, x)
         @test startswith(r.steps[1].file, f) && r.steps[1].id == id
     end
+end
+@testset "FunctionOfQ and SubstFor: 9.3 #33, 1.1.3.7 #13" begin
+    K = R2.K
+    X = OSR.intvar(K)
+    s(e) = OSR.subst(K, e, x, X)
+    N(v) = OSR.number(K, v)
+    F(n, as...) = OSR.FUNCS[n](K, as...)
+    same(u, v) = OSR.isazero(K, OSR.sub(K, u, v))
+    @test any(r -> startswith(r.file, "9.3-") && r.id == 33, R2.rules)
+    @test any(r -> startswith(r.file, "1.1.3.7-") && r.id == 13, R2.rules)
+    # a function of x^2: its powers of x even, a root of x^2 too; not of x^3, nor x itself
+    X2 = s(x^2)
+    @test F("FunctionOfQ", X2, s(1 / (x^4 + a * x^2 + b)), X)
+    cr(w) = OSR.pow(K, w, N(1 // 3))                   # (the kernel's root(w, 3))
+    @test F("FunctionOfQ", X2, s(1 / (x^2 - cr(x^2))), X)
+    @test !F("FunctionOfQ", X2, s(1 / (x^3 + 1)), X) && !F("FunctionOfQ", X2, s(x / (x^2 + 1)), X)
+    @test OSR.isonenum(F("FunctionOfExpnQ", s(x^4 + x^2), X2, X)) && F("FunctionOfExpnQ", s(x^3), X2, X) === false
+    # SubstFor: x for x^2 in it; for a linear v, x for v (x = (v - a)/b)
+    @test same(F("SubstFor", X2, s(1 / (x^4 + a * x^2 + b)), X), s(1 / (x^2 + a * x + b)))
+    @test same(F("SubstFor", s(a + b * x), s(x^2), X), s(((x - a) / b)^2))
+    # (x^3 as a function of x^2 is x^(3/2), as RUBI's SubstForAux has it: FunctionOfQ is false)
+    @test same(F("SubstFor", X2, s(x^3), X), s(x^(3 // 2))) && !F("FunctionOfQ", X2, s(x^3), X)
+    # a trig or hyperbolic v is not done
+    @test !F("FunctionOfQ", s(sin(x)), s(sin(x)^2 + 1), X)
+    # 1.3.2 #522
+    u = x / (x^2 - cr(x^2))
+    r = O.integrate(u, x, R2; timeout = 120, trace = true)
+    @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+    @test startswith(r.steps[1].file, "9.3-") && r.steps[1].id == 33
 end
