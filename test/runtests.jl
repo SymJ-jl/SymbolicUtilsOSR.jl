@@ -508,3 +508,38 @@ end
         @test startswith(r.steps[1].file, "9.3-") && r.steps[1].id == 58
     end
 end
+@testset "A name in a sum and a product; a sum with one fraction cancelled; Apart in ExpandIntegrand" begin
+    K = R2.K
+    @syms e::Real f::Real
+    X = OSR.intvar(K)
+    s(e) = OSR.subst(K, e, x, X)
+    # d_ + e. x + d. x^2: d as a term and as factors (1.3.2 #18's pattern), here a d and 1
+    J(t) = OSR.JSON.parse(t)
+    rule(p) = OSR.load_rule(K, "test.json", Dict{String,Any}("id" => 1, "pattern" => J(p), "constraints" => Any[], "result" => 0))
+    r = rule("""["Int", ["Power", ["Add", "d_", ["Multiply", "e.", "x_"], ["Multiply", "d.", ["Power", "x_", 2]]], -1], "x_symbol"]""")
+    function binding(u)
+        out = Ref{Any}(nothing)
+        OSR.foreachmatch(K, r.pattern, OSR.prepare(K, s(u))) do b
+            out[] = b; true
+        end
+        out[]
+    end
+    @test isequal(binding(1 / (a * d + b * d * x + a * d * x^2))[:d], a * d)
+    @test OSR.isonenum(binding(1 / (1 + 3x + x^2))[:d]) && isequal(binding(1 / (1 + 3x + x^2))[:e], OSR.number(K, 3))
+    @test binding(1 / (a + b * x + c * x^2)) === nothing
+    # 1/(y + 1/x) is x/(1 + x y): SymbolicUtils' simplify_fractions does only sums of two
+    # fractions. A sum not in a denominator is left (all of them took 1.3.1 #19 past its time)
+    @test isequal(OSR.cancel(K, 1 / (c + 1 / x)), x / (1 + c * x))
+    @test isequal(OSR.cancel(K, x + 1 / x), x + 1 / x)
+    # ExpandIntegrand of a rational function: partial fractions over its factors (9.3 #59)
+    v = OSR.expand_integrand(K, s(1 / ((a + c * x^4)^2 * (d + e * x))), X)
+    @test OSR.issum(v) && OSR._same_values(K, v, s(1 / ((a + c * x^4)^2 * (d + e * x))), X)
+    # 1.3.1 #405, 1.3.2 #870 and #882
+    for (u, first) in ((1 / ((a + c * x^4)^2 * (d + e * x)), ("9.3-", 59)),
+                       ((e * f - e * f * x^2) / ((a * d * x^2 + b * d * x + a * d) * sqrt(a * x^4 + b * x^3 + c * x^2 + b * x + a)), ("1.3.2-", 17)),
+                       (1 / (sqrt(1 - x^2) + 1 / x), ("1.2.2.2-", 1)))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test startswith(r.steps[1].file, first[1]) && r.steps[1].id == first[2]
+    end
+end

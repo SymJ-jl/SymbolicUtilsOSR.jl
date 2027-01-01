@@ -73,7 +73,7 @@ end
 mutable struct Translation
     free::Set{Symbol}
     specs::Dict{Expr_,Any}                     # variable => (predicate, minimum or nothing)
-    kind::Dict{Symbol,Symbol}                  # slot => :segment or :slot
+    kind::Dict{Symbol,Symbol}                  # slot => :terms, :factors or :slot
     equal::Vector{Tuple{Expr_,Expr_}}
     leave_out::Vector{Bool}                    # which optional exponents to leave out
     seen::Int
@@ -86,10 +86,13 @@ _both(f, g) = f === nothing ? g : g === nothing ? f : (u -> f(u) && g(u))
 
 function _var!(t::Translation, w, parent)
     n, how, typ = w
-    kind = parent in ("Add", "Multiply") ? :segment : :slot
+    # (a segment of a sum's terms and one of a product's factors are two kinds: d_ + e. x + d. x^2,
+    # 1.3.2 #18, has d as the term a d and as the factors a, d; and d = 1 as the term 1 and
+    # no factor)
+    kind = parent == "Add" ? :terms : parent == "Multiply" ? :factors : :slot
     how === :optional && kind === :slot && throw(OSR.OSRError("pattern: optional in $parent"))
     v = _slotsym(n)
-    if get!(t.kind, n, kind) !== kind          # in both kinds of place: two variables, equal
+    if get!(t.kind, n, kind) !== kind          # in two kinds of place: two variables, equal
         v2 = _slotsym(Symbol(n, "#", length(t.equal) + 1))
         push!(t.equal, (v, v2))
         v = v2
@@ -147,10 +150,21 @@ function compile_pattern(K::SUKernel, p, free::Set{Symbol})
     k = t.seen
     Pattern([_variant(new([isodd(b >> (i - 1)) for i in 1:k]), p) for b in 0:2^k-1])
 end
+# two bindings of one name equal: a segment's value is built in a plain form of its own (a
+# product a d from its factors is not isequal to the term a d), so they are compared part by
+# part, and in their ordinary form only when an operation and its arity agree
+function _same_value(u, v)
+    isequal(u, v) && return true
+    (SU.iscall(u) && SU.iscall(v)) || return false
+    f, g = SU.operation(u), SU.operation(v)
+    (isequal(f, g) && length(SU.arguments(u)) == length(SU.arguments(v))) || return false
+    all(((a, b),) -> _same_value(a, b), zip(SU.arguments(u), SU.arguments(v))) && return true
+    f in (+, *) && isequal(unplain(u, nothing), unplain(v, nothing))   # (the arguments in another order)
+end
 function _variant(t::Translation, p)
     e = _translate(t, p, "Int")
     vars = Dict{Expr_,MM.VarSpec.Type}(v => m === nothing ? MM.slotspec(f) : MM.segmentspec(f; min = m) for (v, (f, m)) in t.specs)
-    cons = MM.Constraint[MM.Constraint(vs -> isequal(vs[1], vs[2]), [a, b]) for (a, b) in t.equal]
+    cons = MM.Constraint[MM.Constraint(vs -> _same_value(vs[1], vs[2]), [a, b]) for (a, b) in t.equal]
     # an exponent left out here and bound elsewhere has to be 1 there
     for n in unique(t.ones)
         haskey(t.kind, n) && push!(cons, MM.Constraint(vs -> OSR.isonenum(vs[1]), [_slotsym(n)]))
