@@ -765,3 +765,64 @@ end
     @test r.result !== nothing && OSR.verify(K, r.result, u, x)
     @test startswith(r.steps[1].file, "1.3.2-") && r.steps[1].id == 2
 end
+@testset "The P(x) files of 1.2; FreeQ of a name not bound; Floor; division by a symbolic leading coefficient" begin
+    K = R2.K
+    X = OSR.intvar(K)
+    s(e) = OSR.subst(K, e, x, X)
+    F(n, as...) = OSR.FUNCS[n](K, as...)
+    same(u, v) = OSR.isazero(K, OSR.sub(K, u, v))
+    @test length(FILES) == 67
+    for f in ("1.2.1.6-P", "1.2.1.7-P", "1.2.1.8-P", "1.2.1.9-P", "1.2.2.6-", "1.2.2.7-", "1.2.3.5-", "1.2.3.6-")
+        @test any(r -> startswith(basename(r.file), f), R2.rules)
+    end
+    # 1.2.1.9 #22 and #25 list C, which their patterns do not bind, in FreeQ: dropped, they load
+    @test count(r -> startswith(basename(r.file), "1.2.1.9-P(x)-(a") && r.id in (22, 25), R2.rules) == 2
+    @test OSR._freeq_bound([Any["FreeQ", Any["List", "a", "C"], "x"]], Set(["a"])) == [Any["FreeQ", Any["List", "a"], "x"]]
+    # Floor[u] and Floor[u, n]
+    @test OSR.numval(F("Floor", OSR.number(K, 7 // 2))) == 3 && OSR.numval(F("Floor", OSR.number(K, -1 // 2))) == -1
+    @test OSR.numval(F("Floor", OSR.number(K, 7), OSR.number(K, 2))) == 6
+    @test_throws OSR.OSRError F("Floor", s(a))
+    # u = q v + r, for v with leading coefficients a sum and a symbol
+    @syms e::Real f::Real g::Real h::Real
+    for (u, v) in ((4 - 5x^2 + x^4, 125d - 2500f - 4000h - 2000d * x + (-625d - 1000f - 2500h) * x^2),
+                   (d + e * x + f * x^2 + g * x^3 + h * x^4, a + b * x^2 + c * x^4), (x^3 + d, (a + b) * x + 1))
+        q, r = OSR.divrem(K, s(u), s(v), X)
+        @test same(s(u), OSR.add(K, [OSR.mul(K, [q, s(v)]), r]))
+        @test OSR.polycoeffs(K, r, X) === nothing || length(OSR.polycoeffs(K, r, X)) < length(OSR.polycoeffs(K, s(v), X))
+    end
+    q, r = OSR.divrem(K, s(((a + b) * x^2 + x + 1) * (x^2 + d)), s((a + b) * x^2 + x + 1), X)
+    @test OSR.isazero(K, r) && same(q, s(x^2 + d))
+    # 1.2.2.7 #21, 1.2.1.9 #390 and 1.2.2.5 #56, by the rules of the new files
+    @syms A::Real B::Real i::Real
+    for (u, f, id) in (((A + B * x^2) / (sqrt(a + b * x^2 + c * x^4) * (d + e * x^2)), "1.2.2.7-", 33),
+                       ((2 + 5x + x^2) / (sqrt(3 + 2x + 5x^2) * (1 + 4x - 7x^2)^2), "1.2.1.9-", 10),
+                       ((d + e * x + f * x^2 + g * x^3 + h * x^4 + i * x^5) / (a + b * x^2 + c * x^4)^3, "1.2.3.5-", 24))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test startswith(basename(r.steps[1].file), f) && r.steps[1].id == id
+    end
+end
+@testset "ExpandIntegrand: the rational part in partial fractions; in x^n for a symbol n" begin
+    K = R2.K
+    X = OSR.intvar(K)
+    s(e) = OSR.subst(K, e, x, X)
+    same(u, v) = OSR.isazero(K, OSR.sub(K, u, v))
+    @syms e::Real f::Real g::Real n::Real
+    # sqrt(q) times a rational function over two factors: two terms, each times sqrt(q)
+    u = s(sqrt(a + b * x + c * x^2) / ((d + e * x) * (f + g * x)))
+    w = OSR.expand_integrand(K, u, X)
+    @test length(OSR.terms(K, w)) == 2 && same(u, w)
+    @test OSR._expand_rational_part(K, s(sqrt(a + b * x + c * x^2) / (d + e * x)), X) === nothing
+    # a rational function of x^n: partial fractions in x^n
+    u = s(1 / ((a + b * x^n + c * x^(2n)) * (d + e * x^n)))
+    w = OSR.expand_integrand(K, u, X)
+    @test length(OSR.terms(K, w)) >= 2 && same(u, w)
+    @test OSR._expand_in_power(K, s(x^n + sin(x)), X) === nothing
+    # 1.2.1.4 #859 (1.2.1.3 #174) and 1.2.3.3 #72 (#22)
+    for (u, f, id) in ((sqrt(a + b * x + c * x^2) / ((d + e * x) * (f + g * x)^2), "1.2.1.3-", 174),
+                       (1 / ((a + b * x^n + c * x^(2n)) * (d + e * x^n)), "1.2.3.3-", 22))
+        r = O.integrate(u, x, R2; timeout = 120, trace = true)
+        @test r.result !== nothing && OSR.verify(K, r.result, u, x)
+        @test startswith(basename(r.steps[1].file), f) && r.steps[1].id == id
+    end
+end
