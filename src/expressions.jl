@@ -215,6 +215,10 @@ end
 const MAX_CANCEL = Ref(2_000)
 function OSR.cancel(K::SUKernel, u::Expr_)
     OSR.treesize(K, u, MAX_CANCEL[]) > MAX_CANCEL[] && return u
+    # FLINT's GCDs (nemo.jl), which take milliseconds where SymbolicUtils'
+    # took minutes past any time limit (1.2.1.4 #546, 1.2.2.5 #55)
+    v = fast_cancel(K, u)
+    v === nothing || return v
     # a denominator that is a sum with one fraction, 1/(y + 1/x), is put over one denominator
     # first: simplify_fractions does that only for a sum with two or more (needs_div_rules). (All
     # such sums, x + 1/x too, took 1.3.1 #19 past the time limit; with 1/(y + 1/x)^2 too, it
@@ -236,6 +240,8 @@ end
 # simplify_fractions leaves products unexpanded more often and is slower, and 1.3.1 #254
 # took another path, past the time limit.
 const WIDEN = Ref{Int}(2^20)
+"u in lowest terms by another means than SymbolicUtils' (Nemo's, nemo.jl), or nothing"
+fast_cancel(K::SUKernel, u) = nothing
 _widen(u::Expr_) = _has_large(u) ? _renumber(u, _bigger) : u
 _has_large(u::Expr_) = isnum(u) ? _large(numval(u)) : SU.iscall(u) && any(_has_large, SU.arguments(u))
 _large(v::Integer) = abs(v) >= WIDEN[]
