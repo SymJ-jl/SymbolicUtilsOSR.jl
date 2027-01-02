@@ -35,6 +35,8 @@ end
 
 # The rule files this package loads, in RUBI's load order (with three 1.2.1 files RUBI does
 # not load)
+# (a dependency, so that a change to the list recompiles the package)
+include_dependency(joinpath(@__DIR__, "rule_files.txt"))
 const RULE_FILES = [l for l in eachline(joinpath(@__DIR__, "rule_files.txt")) if !isempty(l)]
 
 """
