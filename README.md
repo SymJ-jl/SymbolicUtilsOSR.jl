@@ -16,7 +16,7 @@ SymbolicUtilsOSR.integrate(1/((a + b*x)^2*(x + 1)), x, R; trace = true)   # and 
 
 It has RUBI's section 1.1, binomial products (the files 1.1.1.1 to 1.1.4.4 that RUBI loads), and
 the 1.2.1, 1.2.2, 1.2.3, 1.3.1 to 1.3.4, 1.4.1 to 1.4.3 and 9.3 files those hand integrals to:
-67 files, of whose 2,937 rules 2,902 load (2,907 with Nemo). `src/rule_files.txt`
+67 files, of whose 2,937 rules 2,907 load. `src/rule_files.txt`
 has them in RUBI's load order. The rules come from OpenSymbolicRules/Integration (MIT License, copyright (c) 2026
 Sébastien Celles) through OSRIntegrationBase: by default its `osr-rules-condensed` artifact, the rule files of one
 Integration commit without their provenance, which Pkg downloads when the package is installed; or a checkout of
@@ -50,8 +50,8 @@ which needed a file that was not loaded then (with the rest of 1.1 it is integra
 
 | Operation | Where |
 |---|---|
-| `cancel`, `gcd` | each kernel, with its package's own: `simplify_fractions` in SymbolicUtils (its gcd of polynomials is behind that), `cancel` and `gcd` in SymJ |
-| `factor` | SymJ's own; for SymbolicUtils, Nemo's over the rationals, with `using Nemo` (a package extension). Without Nemo there is no factoring, and the rules that use `Factor` (1.3.3 #8 to #12) do not load |
+| `cancel`, `gcd` | each kernel: for SymbolicUtils, FLINT's gcds through Nemo, in the form `simplify_fractions` gives (factors kept, a sum of fractions over the product of the denominators), and `simplify_fractions` itself for inexact numbers or past 5,000 terms; `cancel` and `gcd` in SymJ |
+| `factor` | SymJ's own; for SymbolicUtils, Nemo's over the rationals |
 | `expand`, `derivative` | a default in the base; SymJ uses its own |
 | `divrem`, partial fractions, expansion in powers of one linear function, RUBI's `Simp` and `Rt` | the base, on the kernel's accessors |
 

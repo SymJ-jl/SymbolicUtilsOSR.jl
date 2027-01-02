@@ -23,6 +23,8 @@ SUKernel(; pushfree::Bool = false) = SUKernel(pushfree)
 
 include("expressions.jl")
 include("matcher.jl")
+# Factor and cancel with Nemo (FLINT)
+include("nemo.jl")
 
 # when no rule integrates u: the base's step for N/(A + β sqrt(Q)) whose rationalized form
 # has a pole the integrand does not (∫ dx/(1 + sqrt(1 + x^2)), 1.3.2 #649)

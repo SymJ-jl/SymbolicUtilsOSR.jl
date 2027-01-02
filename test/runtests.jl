@@ -1,4 +1,4 @@
-using Test, SymbolicUtils, SymbolicUtilsOSR, Nemo   # Nemo: Factor (the extension)
+using Test, SymbolicUtils, SymbolicUtilsOSR
 import OSRIntegrationBase as OSR
 const O = SymbolicUtilsOSR
 const DATA = joinpath(@__DIR__, "..", "data")
@@ -843,4 +843,34 @@ end
         r = O.integrate(u, x, R2; timeout = 120)
         @test r !== nothing && OSR.verify(K, r, u, x)
     end
+end
+@testset "cancel with Nemo: lowest terms in SymbolicUtils' form" begin
+    K = R2.K
+    same(u, v) = OSR.isazero(K, OSR.sub(K, u, v))
+    @syms e::Real f::Real
+    # factors kept, when nothing cancels
+    for u in ((a + b)^2 / c, (d + e * x)^3 / (a + b * x), (a + b * x^2)^2 / (d + e * x^2),
+              x^2 / ((1 + x^2) * (1 + x^2 + x^4)))
+        @test isequal(OSR.cancel(K, u), SymbolicUtils.simplify_fractions(u))
+    end
+    @test isequal(OSR.cancel(K, (a + b)^2), (a + b)^2)             # no fraction: as it is
+    # a sum of fractions over the product of the denominators
+    @test isequal(OSR.cancel(K, 1 / (1 - x^2) + 1 / (1 + x^2)), 2 / ((1 + x^2) * (1 - x^2)))
+    # once something cancels, numerator and denominator expanded (1.3.3 #10 factors that: 1.3.1 #275)
+    D = (1 + x) * (1 + x^3)
+    u = -x / D + 8x^2 / D + x^3 / D + 2 / D + 1 / ((1 + x) * x * (1 + x^3))
+    @test isequal(OSR.cancel(K, u), SymbolicUtils.simplify_fractions(u))
+    @test isequal(OSR.cancel(K, x / ((x + x^2) * (1 + x^3))), 1 / (1 + x + x^3 + x^4))
+    @test isequal(OSR.cancel(K, (x^2 - a^2) / (x - a)), a + x)
+    # in a function's arguments too
+    @test same(OSR.cancel(K, sin((x^2 - 1) / (x - 1))), sin(1 + x))
+    # fast where SymbolicUtils' gcds took seconds: (6 b c)/a - 3 c (3 c e - b f)/(a c f) and a
+    # rational function in six symbols (1.2.2.5 #55's)
+    u = (-6b * c) / a - ((-9c^2) / (a * f)) * (((1 // 3) * (-b * f + 3c * e)) / c)
+    @test same(OSR.cancel(K, u), (9c^2 * e - 9b * c * f) / (a * f))
+    u = (d + e * x + f * x^2)^3 / (a + b * x^2 + c * x^4)^2 - (d + e * x)^2 / (a + b * x^2 + c * x^4)
+    t = @elapsed v = OSR.cancel(K, u)
+    @test same(u, v) && t < 5
+    # inexact numbers: SymbolicUtils' own
+    @test SymbolicUtilsOSR.fast_cancel(K, 2.5x / (x + x^2)) === nothing
 end
